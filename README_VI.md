@@ -1,6 +1,6 @@
 # TigrZip — bản native Tigr 0.2.0
 
-Bản này không có source Python và không cần Python để chạy. Source CLI, định dạng, điều phối codec, GUI logic viết Tigr. Thư viện gốc libzpaq được tích hợp qua C ABI; cả source thư viện C++ và native bridge đều có trong ZIP. Libarchive, Zstd và Tcl/Tk là dependency hệ thống.
+Bản này không có source Python và không cần Python để chạy. Source CLI, định dạng, điều phối codec, GUI logic viết Tigr. Thư viện gốc libzpaq được tích hợp qua C ABI; cả source thư viện C++ và native bridge đều có trong repo. Libarchive và Zstd là dependency hệ thống; GUI dùng module `tigr_daomaiui`.
 
 ## Chế độ nén
 
@@ -18,12 +18,12 @@ Bản này không có source Python và không cần Python để chạy. Source
 
 ## Build Windows
 
-Cài compiler DaoMai 0.2.13, Visual Studio C++ Build Tools, CMake, libarchive và zstd (ví dụ vcpkg). Dùng scripts/build.ps1, xem docs/BUILD.md. Source GUI Tigr/Tk đã cross-compile PE nhưng chưa chạy trên Windows.
+Cài compiler DaoMai 0.2.13, Visual Studio C++ Build Tools, CMake, libarchive và zstd (ví dụ vcpkg). Chạy `daomai install tigr_daomaiui`, dùng `tools/build.ps1`, xem docs/BUILD.md. GUI DaoMaiUI cần được kiểm thử trên Windows native.
 
 ## Giới hạn
 
 - RAR5 compressed thật đã test extraction trên Linux; RAR4 STORE cũng qua test. RAR4 fixture chứa links bị từ chối chủ ý. Không khẳng định full tương thích encrypted/solid/multipart.
-- GUI dùng Tcl/Tk thông qua FFI, chưa kiểm thử tương tác trực tiếp.
+- GUI dùng DaoMaiUI thông qua module Tigr, chưa kiểm thử tương tác trực tiếp trên Windows.
 - macOS chưa build được vì compiler Tigr v0.2.13 chưa hỗ trợ FFI custom dylib và indirect C call cần thiết.
 - TZIP v2 khác TZIP v1 của bản Python trước.
 - Không dùng Python cho engine, CLI, GUI hay scripts. Đây là bản phát triển, chưa phải bản phát hành hoàn chỉnh.

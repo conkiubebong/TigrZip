@@ -8,7 +8,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT HUP INT TERM
 mkdir -p "$T/corpus"
 cp "$ROOT/vendor/zpaq/libzpaq.h" "$T/corpus/"
-cp "$ROOT/src/core.tg" "$ROOT/src/main.tg" "$T/corpus/"
+cp "$ROOT/core/core.tg" "$ROOT/main.tg" "$T/corpus/"
 cd "$T"
 printf 'Corpus bytes: '
 wc -c corpus/* | tail -1

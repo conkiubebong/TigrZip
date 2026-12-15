@@ -1,0 +1,13 @@
+work/
+planning/
+package/
+modules/
+out/
+build/
+dist/
+__tgcache__/
+*.exe
+*.dll
+*.so
+*.dylib
+*.zip

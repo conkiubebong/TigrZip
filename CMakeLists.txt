@@ -6,7 +6,7 @@ set(TIGRZIP_OUTPUT_DIR "${CMAKE_BINARY_DIR}/dist" CACHE PATH "Output for native 
 find_package(LibArchive REQUIRED)
 find_path(ZSTD_INCLUDE_DIR NAMES zstd.h REQUIRED)
 find_library(ZSTD_LIBRARY NAMES zstd libzstd zstd_static REQUIRED)
-add_library(tigrzip_backend SHARED native/bridge.cpp vendor/zpaq/libzpaq.cpp)
+add_library(tigrzip_backend SHARED native_logic/bridge.cpp vendor/zpaq/libzpaq.cpp)
 target_include_directories(tigrzip_backend PRIVATE vendor/zpaq "${ZSTD_INCLUDE_DIR}")
 target_link_libraries(tigrzip_backend PRIVATE LibArchive::LibArchive "${ZSTD_LIBRARY}")
 # Upstream interpreter path: no generated executable code / JIT.

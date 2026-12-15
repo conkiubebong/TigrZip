@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# DaoMaiUI front end. Archive policy remains in core/core.tg.
+import sys
+import core
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
+from daomaiui.platform.win32 import UiWindow
+from daomaiui.render.raster import UiFramebuffer
+
+def handle(action: str, archive: str, source: str, destination: str, codec: str, level: int) -> str:
+    if archive == "":
+        return "Choose an archive path"
+    if action == "add":
+        if source == "":
+            return "Choose an input path"
+        return core.create(archive, source, codec, level)
+    if action == "list":
+        return core.read_archive(archive, 0, "")
+    if action == "test":
+        return core.read_archive(archive, 1, "")
+    if action == "extract":
+        if destination == "":
+            return "Choose an extraction destination"
+        return core.read_archive(archive, 2, destination)
+    return "Unknown action"
+
+def frame(ui: Ui, archive: str, source: str, destination: str, codec_index: int, level: int, status: str, listing: str) -> list[str]:
+    ui.label("TigrZip")
+    ui.label("Native archive manager | TZIP / Zstandard / ZPAQ / ZIP / 7z / TAR / RAR")
+    ui.separator()
+    ui.label("Archive path")
+    archive = ui.text_edit("archive", archive)
+    ui.label("Input path")
+    source = ui.text_edit("source", source)
+    ui.label("Extraction destination")
+    destination = ui.text_edit("destination", destination)
+    ui.label("Codec")
+    codecs: list[str] = ["tc1", "zpaq", "zstd", "store"]
+    codec_index = ui.combo("codec", codec_index, codecs)
+    ui.label("Level: " + str(level))
+    level = ui.slider("level", level, 1, 9)
+    ui.begin_row()
+    add = ui.button("Create archive")
+    list_now = ui.button("List")
+    test = ui.button("Verify")
+    extract = ui.button("Extract")
+    ui.end_row()
+    ui.separator()
+    ui.label("Status: " + status)
+    if listing != "":
+        ui.label_wrap(listing, 0)
+    action: str = ""
+    if add:
+        action = "add"
+    elif list_now:
+        action = "list"
+    elif test:
+        action = "test"
+    elif extract:
+        action = "extract"
+    return [action, archive, source, destination, codecs[codec_index], str(level)]
+
+def main() -> int:
+    win = UiWindow()
+    if not win.open("TigrZip - Archive Manager", 960, 630):
+        print("Cannot initialize DaoMaiUI window")
+        return 1
+    ui = Ui()
+    inp = UiInput()
+    fb = UiFramebuffer()
+    archive: str = ""
+    source: str = ""
+    destination: str = ""
+    codec_index: int = 0
+    level: int = 7
+    status: str = "Ready"
+    listing: str = ""
+    running: bool = True
+    while running and win.poll(inp, ui.out.repaint_after_ms):
+        ui.begin_frame(inp)
+        values: list[str] = frame(ui, archive, source, destination, codec_index, level, status, listing)
+        ui.end_frame()
+        archive = values[1]
+        source = values[2]
+        destination = values[3]
+        codec_index = int(values[4] == "zpaq") + int(values[4] == "zstd") * 2 + int(values[4] == "store") * 3
+        level = int(values[5])
+        inp.frame_done()
+        win.apply(ui.out)
+        win.render_and_present(fb, ui.draw)
+        action = values[0]
+        if action != "":
+            status = "Working..."
+            message = handle(action, archive, source, destination, values[4], level)
+            if message == "":
+                status = "Completed"
+                if action == "list":
+                    listing = core.last_result()
+            else:
+                status = message
+    win.close()
+    return 0
+
+sys.exit(main())

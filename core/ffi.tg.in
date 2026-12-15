@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Native C ABI. scripts/build.* chooses the library name for the target.
+# Native C ABI. tools/build.* chooses the library name for the target.
 @extern("C", dll="@LIB@")
 def tz_error() -> int:
     pass
