@@ -1,0 +1,70 @@
+TigrZip: store | TAR 13824 bytes | payload 13824 bytes
+OK
+DIR 0  source
+FILE 29  source/duplicate.txt
+DIR 0  source/empty
+FILE 0  source/empty.txt
+DIR 0  source/sub
+FILE 29  source/sub/hello.txt
+FILE 8192  source/zero.bin
+
+OK
+OK
+TigrZip: zstd | TAR 13824 bytes | payload 226 bytes
+OK
+DIR 0  source
+FILE 29  source/duplicate.txt
+DIR 0  source/empty
+FILE 0  source/empty.txt
+DIR 0  source/sub
+FILE 29  source/sub/hello.txt
+FILE 8192  source/zero.bin
+
+OK
+OK
+TigrZip: zpaq | TAR 13824 bytes | payload 538 bytes
+OK
+DIR 0  source
+FILE 29  source/duplicate.txt
+DIR 0  source/empty
+FILE 0  source/empty.txt
+DIR 0  source/sub
+FILE 29  source/sub/hello.txt
+FILE 8192  source/zero.bin
+
+OK
+OK
+TigrZip: zstd | TAR 13824 bytes | payload 226 bytes
+OK
+DIR 0  source
+FILE 29  source/duplicate.txt
+DIR 0  source/empty
+FILE 0  source/empty.txt
+DIR 0  source/sub
+FILE 29  source/sub/hello.txt
+FILE 8192  source/zero.bin
+
+OK
+OK
+OK
+OK
+OK
+OK
+OK
+OK
+OK
+OK
+OK
+OK
+OK
+OK
+OK
+OK
+TigrZip RAR4 interoperability
+OK
+OK
+TigrZip error: Archive links and special files are unsupported
+TigrZip error: TZIP SHA-256 mismatch
+TigrZip error: Extraction destination exists
+TigrZip error: Destination already exists
+PASS: lossless TZIP (4 modes), ZIP/7Z/TAR/TAR.GZ, RAR4 STORE, RAR5 compressed, link rejection, corrupt digest, no overwrite

@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+import sys
+import core
+
+def usage() -> None:
+    print("TigrZip 0.2.0 | native Tigr + ZPAQ")
+    print("  tigrzip add archive.tzip [--codec tc1|zpaq|zstd|store] [--level 1..9] input...")
+    print("  tigrzip list archive")
+    print("  tigrzip test archive")
+    print("  tigrzip extract archive -o new-folder")
+    print("  tigrzip --version")
+
+def command(x: str) -> bool:
+    return x == "add" or x == "list" or x == "test" or x == "extract" or x == "--version" or x == "--help"
+
+def run(args: list[str]) -> int:
+    i: int = 0
+    if len(args) > 0 and not command(args[0]):
+        i = 1
+    if i >= len(args):
+        usage()
+        return 0
+    cmd: str = args[i]
+    if cmd == "--version":
+        print("TigrZip 0.2.0")
+        return 0
+    if cmd == "--help":
+        usage()
+        return 0
+    if i + 1 >= len(args):
+        usage()
+        return 1
+    output: str = args[i+1]
+    message: str = ""
+    if cmd == "add":
+        j: int = i + 2
+        sources: str = ""
+        codec: str = "tc1"
+        level: int = 6
+        while j < len(args):
+            item: str = args[j]
+            if item == "--codec":
+                if j+1 >= len(args):
+                    print("Missing codec")
+                    return 1
+                codec = args[j+1]
+                j += 2
+            elif item == "--level":
+                if j+1 >= len(args):
+                    print("Missing level")
+                    return 1
+                value: str = args[j+1]
+                if len(value) != 1 or value < "1" or value > "9":
+                    print("Level must be 1..9")
+                    return 1
+                level = int(value)
+                j += 2
+            else:
+                if item.find("\n") >= 0 or item.find("\r") >= 0:
+                    print("Unsupported newline in path")
+                    return 1
+                if sources != "":
+                    sources = sources + "\n"
+                sources = sources + item
+                j += 1
+        message = core.create(output, sources, codec, level)
+    elif cmd == "list":
+        message = core.read_archive(output, 0, "")
+    elif cmd == "test":
+        message = core.read_archive(output, 1, "")
+    elif cmd == "extract":
+        if i+3 >= len(args) or args[i+2] != "-o":
+            print("Specify -o new-folder")
+            return 1
+        message = core.read_archive(output, 2, args[i+3])
+    else:
+        usage()
+        return 1
+    if message != "":
+        print("TigrZip error: " + message)
+        return 1
+    if cmd != "list":
+        print("OK")
+    return 0
+
+sys.exit(run(sys.argv))

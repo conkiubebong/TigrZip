@@ -1,0 +1,5 @@
+# Security and limitations
+
+TZIP checks declared size, exact payload length, decoded SHA-256. Output limit 64 GiB. The libarchive adapter rejects absolute/traversal paths, links, special entries, duplicate and ASCII case-conflicting names, invalid DOS names. No Unicode normalization collision guarantee. Extracts into a staging directory, requires new destination, no direct archive-content execution.
+
+Not a sandbox or a hardened production extractor. ZPAQ may allocate large memory and take substantial CPU even with output limits. Use trusted files or OS resource isolation. Native libraries should be patched. File-system race conditions, decompressor bugs, Unicode path collisions and unusual legacy format behaviors may remain. No comprehensive fuzzing. No password, encryption, archive repair or multipart support. Output publication uses same-filesystem hard links; filesystems lacking them can fail. Directory final move is not atomic. Temp space required for solid TAR and multiple TC1 candidate payloads; forced termination can leave staging folders. GUI remains synchronous.

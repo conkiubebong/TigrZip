@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Native C ABI. scripts/build.* chooses the library name for the target.
+@extern("C", dll="libtigrzip_backend.so")
+def tz_error() -> int:
+    pass
+
+@extern("C", dll="libtigrzip_backend.so")
+def tz_result() -> int:
+    pass
+
+@extern("C", dll="libtigrzip_backend.so")
+def tz_temp() -> i32:
+    pass
+
+@extern("C", dll="libtigrzip_backend.so")
+def tz_cleanup(p: list[u8]) -> i32:
+    pass
+
+@extern("C", dll="libtigrzip_backend.so")
+def tz_size(p: list[u8]) -> int:
+    pass
+
+@extern("C", dll="libtigrzip_backend.so")
+def tz_pack(p: list[u8], format: i32, sources: list[u8], excluded: list[u8]) -> i32:
+    pass
+
+@extern("C", dll="libtigrzip_backend.so")
+def tz_standard_create(p: list[u8], format: i32, sources: list[u8]) -> i32:
+    pass
+
+@extern("C", dll="libtigrzip_backend.so")
+def tz_archive_op(p: list[u8], mode: i32, dest: list[u8]) -> i32:
+    pass
+
+@extern("C", dll="libtigrzip_backend.so")
+def tz_encode(codec: i32, source: list[u8], output: list[u8], level: i32) -> i32:
+    pass
+
+@extern("C", dll="libtigrzip_backend.so")
+def tz_decode(codec: i32, source: list[u8], offset: int, output: list[u8], expected: int) -> i32:
+    pass
+
+@extern("C", dll="libtigrzip_backend.so")
+def tz_hash(source: list[u8], output: list[u8]) -> i32:
+    pass
+
+@extern("C", dll="libtigrzip_backend.so")
+def tz_header(source: list[u8], output: list[u8], n: i32) -> i32:
+    pass
+
+@extern("C", dll="libtigrzip_backend.so")
+def tz_publish(output: list[u8], header: list[u8], n: i32, payload: list[u8]) -> i32:
+    pass

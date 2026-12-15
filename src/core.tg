@@ -1,0 +1,197 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# TigrZip TZIP2 policy and archive container implemented in Tigr.
+import mem
+import ffi
+
+def ctext(ptr: int) -> str:
+    if ptr == 0:
+        return ""
+    raw: list[u8] = []
+    i: int = 0
+    while i < 16777216:
+        b: int = mem.read_u8(ptr + i)
+        if b == 0:
+            return raw.decode_utf8()
+        raw.append(u8(b))
+        i += 1
+    return raw.decode_utf8()
+
+def last_error() -> str:
+    return ctext(ffi.tz_error())
+
+def last_result() -> str:
+    return ctext(ffi.tz_result())
+
+def size_of(p: str) -> int:
+    s: list[u8] = p.encode_utf8z()
+    return ffi.tz_size(s)
+
+def codec_name(id: int) -> str:
+    if id == 0:
+        return "store"
+    if id == 1:
+        return "zstd"
+    if id == 2:
+        return "zpaq"
+    return "unknown"
+
+def encode(codec: int, source: str, target: str, level: int) -> int:
+    a: list[u8] = source.encode_utf8z()
+    b: list[u8] = target.encode_utf8z()
+    return int(ffi.tz_encode(i32(codec), a, b, i32(level)))
+
+def stage_remove(stage: str) -> None:
+    b: list[u8] = stage.encode_utf8z()
+    ffi.tz_cleanup(b)
+
+def is_tzip(header: list[u8]) -> bool:
+    return header.decode_utf8(8) == "TIGRZIP2"
+
+def create_tzip_internal(output: str, sources: str, codec: str, level: int, stage: str) -> str:
+    tar: str = stage + "/input.tar"
+    t: list[u8] = tar.encode_utf8z()
+    inp: list[u8] = sources.encode_utf8z()
+    out: list[u8] = output.encode_utf8z()
+    if ffi.tz_pack(t, i32(0), inp, out) != i32(0):
+        return last_error()
+    tar_size: int = size_of(tar)
+    if tar_size < 0 or tar_size > 68719476736:
+        return "Invalid TAR size or archive exceeds 64 GiB"
+    best: str = tar
+    best_size: int = tar_size
+    selected: int = 0
+    zstd_path: str = stage + "/payload.zst"
+    zpaq_path: str = stage + "/payload.zpaq"
+    if codec == "zstd" or codec == "tc1":
+        if encode(1, tar, zstd_path, level * 2) != 0:
+            return last_error()
+        n: int = size_of(zstd_path)
+        if n < 0:
+            return "Cannot read Zstd output size"
+        if codec == "zstd" or n < best_size:
+            best = zstd_path
+            best_size = n
+            selected = 1
+    if codec == "zpaq" or (codec == "tc1" and level >= 7):
+        zlevel: int = 5
+        if level <= 5:
+            zlevel = level
+        if encode(2, tar, zpaq_path, zlevel) != 0:
+            return last_error()
+        n2: int = size_of(zpaq_path)
+        if n2 < 0:
+            return "Cannot read ZPAQ output size"
+        if codec == "zpaq" or n2 < best_size:
+            best = zpaq_path
+            best_size = n2
+            selected = 2
+    # Format V2: 8 magic bytes, codec byte, 7 reserved, u64 raw size,
+    # u64 payload size, 32 bytes SHA-256 of original solid TAR stream.
+    header: list[u8] = bytearray(64)
+    sign: list[u8] = "TIGRZIP2".encode_utf8z()
+    i: int = 0
+    while i < 8:
+        header[i] = sign[i]
+        i += 1
+    header[8] = u8(selected)
+    header.write_u64_le(16, tar_size)
+    header.write_u64_le(24, best_size)
+    digest: list[u8] = bytearray(32)
+    if ffi.tz_hash(t, digest) != i32(0):
+        return last_error()
+    j: int = 0
+    while j < 32:
+        header[32+j] = digest[j]
+        j += 1
+    payload: list[u8] = best.encode_utf8z()
+    if ffi.tz_publish(out, header, i32(64), payload) != i32(0):
+        return last_error()
+    print("TigrZip: " + codec_name(selected) + " | TAR " + str(tar_size) + " bytes | payload " + str(best_size) + " bytes")
+    return ""
+
+def archive_format(output: str) -> int:
+    if output.endswith(".tar"):
+        return 0
+    if output.endswith(".zip"):
+        return 1
+    if output.endswith(".7z"):
+        return 2
+    if output.endswith(".tar.gz") or output.endswith(".tgz"):
+        return 3
+    return -1
+
+def create(output: str, sources: str, codec: str, level: int) -> str:
+    if sources == "":
+        return "No input files"
+    if level < 1 or level > 9:
+        return "Level must be 1..9"
+    if codec != "tc1" and codec != "zpaq" and codec != "zstd" and codec != "store":
+        return "Unknown codec"
+    if not output.endswith(".tzip"):
+        f: int = archive_format(output)
+        if f < 0:
+            return "Output must end in .tzip, .zip, .7z, .tar, .tar.gz"
+        a: list[u8] = output.encode_utf8z()
+        b: list[u8] = sources.encode_utf8z()
+        if ffi.tz_standard_create(a, i32(f), b) != i32(0):
+            return last_error()
+        return ""
+    if ffi.tz_temp() != i32(0):
+        return last_error()
+    stage: str = last_result()
+    message: str = create_tzip_internal(output, sources, codec, level, stage)
+    stage_remove(stage)
+    return message
+
+def run_op(source: str, mode: int, dest: str) -> str:
+    s: list[u8] = source.encode_utf8z()
+    d: list[u8] = dest.encode_utf8z()
+    if ffi.tz_archive_op(s, i32(mode), d) != i32(0):
+        return last_error()
+    if mode == 0:
+        print(last_result())
+    return ""
+
+def read_tzip_internal(source: str, mode: int, dest: str, stage: str, header: list[u8]) -> str:
+    selected: int = int(header[8])
+    if selected > 2:
+        return "Unknown TZIP codec"
+    i: int = 9
+    while i < 16:
+        if header[i] != u8(0):
+            return "Unsupported TZIP flags"
+        i += 1
+    raw_size: int = header.read_u64_le(16)
+    packed_size: int = header.read_u64_le(24)
+    if raw_size < 0 or raw_size > 68719476736 or packed_size < 0 or packed_size > 68719476736:
+        return "Invalid TZIP size"
+    if size_of(source) != 64 + packed_size:
+        return "TZIP payload size mismatch"
+    restored: str = stage + "/decoded.tar"
+    a: list[u8] = source.encode_utf8z()
+    b: list[u8] = restored.encode_utf8z()
+    if ffi.tz_decode(i32(selected), a, 64, b, raw_size) != i32(0):
+        return last_error()
+    digest: list[u8] = bytearray(32)
+    if ffi.tz_hash(b, digest) != i32(0):
+        return last_error()
+    j: int = 0
+    while j < 32:
+        if digest[j] != header[32+j]:
+            return "TZIP SHA-256 mismatch"
+        j += 1
+    return run_op(restored, mode, dest)
+
+def read_archive(source: str, mode: int, dest: str) -> str:
+    a: list[u8] = source.encode_utf8z()
+    header: list[u8] = bytearray(64)
+    if ffi.tz_header(a, header, i32(64)) != i32(0):
+        return last_error()
+    if not is_tzip(header):
+        return run_op(source, mode, dest)
+    if ffi.tz_temp() != i32(0):
+        return last_error()
+    stage: str = last_result()
+    message: str = read_tzip_internal(source, mode, dest, stage, header)
+    stage_remove(stage)
+    return message

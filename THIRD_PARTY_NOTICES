@@ -1,0 +1,11 @@
+TigrZip original Tigr and C++ bridge code: MIT OR Apache-2.0.
+
+Bundled vendor/zpaq/libzpaq.cpp (7.15, Aug 2016), libzpaq.h and COPYING:
+https://github.com/zpaq/zpaq
+libzpaq.cpp Git blob SHA-1: 523e363ecfd910d0a48789a136a898ca7b6654dc
+libzpaq.h Git blob SHA-1: 723db337217cbacf68d2be74386dc6163a157537
+Both verified byte-identical. Matt Mahoney source public-domain dedication; embedded divsufsort section MIT (Yuta Mori). Preserve original file notices and COPYING.
+RAR fixtures from libarchive v3.7.4, see tests/fixtures/README.md and LICENSE-libarchive.
+
+System dependencies not bundled: libarchive (BSD-family, per-file terms), Zstd (BSD option), C/C++ runtime; optional Tcl/Tk (permissive). DaoMai compiler is separately licensed MIT OR Apache-2.0 at https://github.com/conkiubebong/Tigr, not bundled.
+For releases redistribute notices of actual dependency versions used.

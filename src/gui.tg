@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# UI layout (Tk widget definitions) and all archive operations owned by Tigr.
+import sys
+import core
+import tkffi
+
+def evaluate(ip: int, script: str) -> int:
+    b: list[u8] = script.encode_utf8z()
+    return int(tkffi.Tcl_Eval(ip, b))
+
+def setvar(ip: int, name: str, value: str) -> None:
+    n: list[u8] = name.encode_utf8z()
+    v: list[u8] = value.encode_utf8z()
+    tkffi.Tcl_SetVar(ip, n, v, i32(1))
+
+def getvar(ip: int, name: str) -> str:
+    n: list[u8] = name.encode_utf8z()
+    return core.ctext(tkffi.Tcl_GetVar(ip, n, i32(1)))
+
+def layout() -> str:
+    s: str = "package require Tk\n"
+    s += "wm title . {TigrZip - Archive Manager}\nwm geometry . 960x630\nwm minsize . 730 470\n"
+    s += "set action {}\nset arc {}\nset source {}\nset dest {}\nset codec tc1\nset level 7\nset status Ready\nset listings {}\n"
+    s += "ttk::style theme use clam\n"
+    s += "ttk::style configure . -background #111821 -foreground #edf2f8 -font {TkDefaultFont 11}\n"
+    s += "ttk::style configure TButton -background #233347 -padding {12 8}\n"
+    s += "ttk::style map TButton -background {active #3a516a}\n"
+    s += "ttk::style configure TEntry -fieldbackground #223042 -foreground #edf2f8\n"
+    s += "ttk::style configure TCombobox -fieldbackground #223042 -foreground #edf2f8\n"
+    s += "ttk::style configure Accent.TButton -background #ffac49 -foreground #111821\n"
+    s += ". configure -background #111821\n"
+    s += "ttk::frame .root -padding 20\npack .root -fill both -expand 1\n"
+    s += "ttk::label .root.title -text TigrZip -foreground #ffac49 -font {TkDefaultFont 28 bold}\n"
+    s += "ttk::label .root.sub -text {Native Tigr archive manager | ZPAQ / Zstandard / TC1}\n"
+    s += "grid .root.title -row 0 -column 0 -sticky w -columnspan 3\n"
+    s += "grid .root.sub -row 1 -column 0 -sticky w -columnspan 3 -pady {0 14}\n"
+    s += "ttk::label .root.al -text Archive\nttk::entry .root.a -textvariable arc\n"
+    s += "ttk::button .root.open -text Open -command {set p [tk_getOpenFile]; if {$p ne {}} {set arc $p; set action list}}\n"
+    s += "grid .root.al -row 2 -column 0 -sticky w\ngrid .root.a -row 2 -column 1 -sticky ew -padx 10\ngrid .root.open -row 2 -column 2 -sticky ew\n"
+    s += "ttk::label .root.sl -text Input\nttk::entry .root.s -textvariable source\n"
+    s += "ttk::frame .root.pick\nttk::button .root.pick.file -text File -command {set p [tk_getOpenFile]; if {$p ne {}} {set source $p}}\n"
+    s += "ttk::button .root.pick.folder -text Folder -command {set p [tk_chooseDirectory]; if {$p ne {}} {set source $p}}\npack .root.pick.file .root.pick.folder -side left -padx 2\n"
+    s += "grid .root.sl -row 3 -column 0 -sticky w -pady 7\ngrid .root.s -row 3 -column 1 -sticky ew -padx 10\ngrid .root.pick -row 3 -column 2 -sticky ew\n"
+    s += "ttk::label .root.cl -text Codec\nttk::frame .root.opts\n"
+    s += "ttk::combobox .root.opts.codec -textvariable codec -values {tc1 zpaq zstd store} -state readonly -width 10\n"
+    s += "ttk::label .root.opts.ll -text Level\nttk::combobox .root.opts.level -textvariable level -values {1 2 3 4 5 6 7 8 9} -state readonly -width 4\n"
+    s += "pack .root.opts.codec .root.opts.ll .root.opts.level -side left -padx 6\ngrid .root.cl -row 4 -column 0 -sticky w\ngrid .root.opts -row 4 -column 1 -sticky w\n"
+    s += "ttk::button .root.new -style Accent.TButton -text {Create archive} -command {set p [tk_getSaveFile -defaultextension .tzip]; if {$p ne {}} {set arc $p; set action add}}\n"
+    s += "grid .root.new -row 4 -column 2 -sticky ew\n"
+    s += "ttk::frame .root.actions\n"
+    s += "ttk::button .root.actions.list -text List -command {set action list}\n"
+    s += "ttk::button .root.actions.test -text Verify -command {set action test}\n"
+    s += "ttk::button .root.actions.extract -text Extract -command {set p [tk_chooseDirectory]; if {$p ne {}} {set dest [file join $p [file rootname [file tail $arc]]_extracted]; set action extract}}\n"
+    s += "pack .root.actions.list .root.actions.test .root.actions.extract -side left -padx 3\ngrid .root.actions -row 5 -column 0 -columnspan 3 -sticky w -pady 13\n"
+    s += "text .root.view -background #172331 -foreground #edf2f8 -relief flat -font {TkFixedFont 11} -wrap none -height 12 -state disabled\n"
+    s += "ttk::scrollbar .root.scroll -command {.root.view yview}\n.root.view configure -yscrollcommand {.root.scroll set}\n"
+    s += "grid .root.view -row 6 -column 0 -columnspan 2 -sticky nsew\ngrid .root.scroll -row 6 -column 2 -sticky ns\n"
+    s += "ttk::label .root.status -textvariable status -foreground #ffac49\ngrid .root.status -row 7 -column 0 -columnspan 3 -sticky ew -pady 9\n"
+    s += "grid columnconfigure .root 1 -weight 1\ngrid rowconfigure .root 6 -weight 1\n"
+    s += "wm protocol . WM_DELETE_WINDOW {set action quit}\n"
+    return s
+
+def main() -> int:
+    argv0: list[u8] = "TigrZip".encode_utf8z()
+    tkffi.Tcl_FindExecutable(argv0)
+    ip: int = tkffi.Tcl_CreateInterp()
+    if ip == 0:
+        print("Cannot initialize Tcl")
+        return 1
+    if tkffi.Tcl_Init(ip) != i32(0) or tkffi.Tk_Init(ip) != i32(0):
+        print(core.ctext(tkffi.Tcl_GetStringResult(ip)))
+        tkffi.Tcl_DeleteInterp(ip)
+        return 1
+    if evaluate(ip, layout()) != 0:
+        print(core.ctext(tkffi.Tcl_GetStringResult(ip)))
+        tkffi.Tcl_DeleteInterp(ip)
+        return 1
+    running: bool = True
+    while running:
+        tkffi.Tcl_DoOneEvent(i32(0))
+        action: str = getvar(ip, "action")
+        if action == "quit":
+            running = False
+        elif action != "":
+            setvar(ip, "action", "")
+            setvar(ip, "status", "Working...")
+            evaluate(ip, "update idletasks")
+            arc: str = getvar(ip, "arc")
+            message: str = ""
+            if arc == "":
+                message = "Choose an archive"
+            elif action == "add":
+                source: str = getvar(ip, "source")
+                if source.find("\n") >= 0 or source.find("\r") >= 0:
+                    message = "Unsupported newline in input path"
+                else:
+                    message = core.create(arc, source, getvar(ip, "codec"), int(getvar(ip, "level")))
+                if message == "":
+                    action = "list"
+            if action == "list" and message == "":
+                message = core.read_archive(arc, 0, "")
+                if message == "":
+                    setvar(ip, "listings", core.last_result())
+                    evaluate(ip, ".root.view configure -state normal; .root.view delete 1.0 end; .root.view insert end $listings; .root.view configure -state disabled")
+            elif action == "test" and message == "":
+                message = core.read_archive(arc, 1, "")
+            elif action == "extract" and message == "":
+                message = core.read_archive(arc, 2, getvar(ip, "dest"))
+            if message == "":
+                setvar(ip, "status", "Completed")
+            else:
+                setvar(ip, "status", message)
+    evaluate(ip, "destroy .")
+    tkffi.Tcl_DeleteInterp(ip)
+    return 0
+
+sys.exit(main())

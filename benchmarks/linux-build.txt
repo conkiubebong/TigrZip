@@ -1,0 +1,22 @@
+Linux x64 native binaries:
+dist/linux-x64/tigrzip:               ELF 64-bit LSB executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, no section header
+dist/linux-x64/tigrzip-gui:           ELF 64-bit LSB executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, no section header
+dist/linux-x64/libtigrzip_backend.so: ELF 64-bit LSB shared object, x86-64, version 1 (SYSV), dynamically linked, BuildID[sha1]=7e125e9aa70fa7a6528311d83d2b1e454535eb37, not stripped
+
+Adapter dynamic libraries:
+	linux-vdso.so.1 (0x00007f6a0d445000)
+	libarchive.so.13 => /lib/x86_64-linux-gnu/libarchive.so.13 (0x00007f6a0d302000)
+	libzstd.so.1 => /lib/x86_64-linux-gnu/libzstd.so.1 (0x00007f6a0d238000)
+	libstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x00007f6a0cfd2000)
+	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007f6a0cfa5000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f6a0cdaf000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007f6a0d447000)
+	libnettle.so.8 => /lib/x86_64-linux-gnu/libnettle.so.8 (0x00007f6a0cd59000)
+	libacl.so.1 => /lib/x86_64-linux-gnu/libacl.so.1 (0x00007f6a0cd4e000)
+	liblzma.so.5 => /lib/x86_64-linux-gnu/liblzma.so.5 (0x00007f6a0cd1d000)
+	liblz4.so.1 => /lib/x86_64-linux-gnu/liblz4.so.1 (0x00007f6a0ccf6000)
+	libbz2.so.1.0 => /lib/x86_64-linux-gnu/libbz2.so.1.0 (0x00007f6a0cce3000)
+	libz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x00007f6a0ccc1000)
+	libxml2.so.2 => /lib/x86_64-linux-gnu/libxml2.so.2 (0x00007f6a0cb09000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007f6a0ca19000)
+	libxxhash.so.0 => /lib/x86_64-linux-gnu/libxxhash.so.0 (0x00007f6a0ca06000)
