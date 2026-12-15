@@ -2,103 +2,387 @@
 # DaoMaiUI front end. Archive policy remains in core/core.tg.
 import sys
 import core
+import dialog_win as dialog
 from daomaiui.core.context import Ui
-from daomaiui.core.types import UiInput
-from daomaiui.platform.win32 import UiWindow
-from daomaiui.render.raster import UiFramebuffer
+from daomaiui.core.types import DUI_BTN_PRIMARY, UiInput
+from daomaiui.platform.win32 import UiWindow, dui_win32_getenv, dui_win32_save_ppm
+from daomaiui.render.raster import UiFramebuffer, dui_render
+from daomaiui.text.font_registry import dui_fonts_load_file
+from daomaiui.theme.viewphone import dui_viewphone_light
+from daomaiui.views.cells import dvw_cell_number, dvw_cell_text
+from daomaiui.views.constants import DVW_CELL_NUMBER, DVW_CELL_TEXT
+from daomaiui.views.header import DvwHeader, dvw_header_add
+from daomaiui.views.model import DvwView
+from daomaiui.views.table import dvw_table_begin, dvw_table_next, dvw_table_end
+from daomaiui.widgets.constants import DCL_BTN_PRIMARY, DCL_R_CLICK
+from daomaiui.widgets.push_button import dcl_push_button
 
-def handle(action: str, archive: str, source: str, destination: str, codec: str, level: int) -> str:
-    if archive == "":
-        return "Choose an archive path"
-    if action == "add":
-        if source == "":
-            return "Choose an input path"
-        return core.create(archive, source, codec, level)
-    if action == "list":
-        return core.read_archive(archive, 0, "")
-    if action == "test":
-        return core.read_archive(archive, 1, "")
-    if action == "extract":
-        if destination == "":
-            return "Choose an extraction destination"
-        return core.read_archive(archive, 2, destination)
-    return "Unknown action"
+WINDOW_WIDTH: int = 800
+WINDOW_HEIGHT: int = 500
 
-def frame(ui: Ui, archive: str, source: str, destination: str, codec_index: int, level: int, status: str, listing: str) -> list[str]:
-    ui.label("TigrZip")
-    ui.label("Native archive manager | TZIP / Zstandard / ZPAQ / ZIP / 7z / TAR / RAR")
-    ui.separator()
-    ui.label("Archive path")
-    archive = ui.text_edit("archive", archive)
-    ui.label("Input path")
-    source = ui.text_edit("source", source)
-    ui.label("Extraction destination")
-    destination = ui.text_edit("destination", destination)
-    ui.label("Codec")
-    codecs: list[str] = ["tc1", "zpaq", "zstd", "store"]
-    codec_index = ui.combo("codec", codec_index, codecs)
-    ui.label("Level: " + str(level))
-    level = ui.slider("level", level, 1, 9)
-    ui.begin_row()
-    add = ui.button("Create archive")
-    list_now = ui.button("List")
-    test = ui.button("Verify")
-    extract = ui.button("Extract")
-    ui.end_row()
-    ui.separator()
-    ui.label("Status: " + status)
-    if listing != "":
-        ui.label_wrap(listing, 0)
-    action: str = ""
-    if add:
-        action = "add"
-    elif list_now:
+class ArchiveWindow:
+    archive: str
+    sources: list[str]
+    destination: str
+    codec_index: int
+    format_index: int
+    level_index: int
+    status: str
+    opened: str
+    paths: list[str]
+    kinds: list[str]
+    sizes: list[str]
+    table: DvwView
+    columns: DvwHeader
+    codecs: list[str]
+    formats: list[str]
+    extensions: list[str]
+    levels: list[str]
+    filters: list[str]
+
+    def __init__(self):
+        self.archive = ""
+        self.sources = []
+        self.destination = ""
+        self.codec_index = 0
+        self.format_index = 0
+        self.level_index = 5
+        self.status = "Ready"
+        self.opened = ""
+        self.paths = []
+        self.kinds = []
+        self.sizes = []
+        self.table = DvwView()
+        self.columns = DvwHeader()
+        self.columns.movable = False
+        self.columns.resizable = False
+        self.columns.stretch_last = False
+        dvw_header_add(self.columns, "Name / path", 240, DVW_CELL_TEXT)
+        dvw_header_add(self.columns, "Type", 84, DVW_CELL_TEXT)
+        dvw_header_add(self.columns, "Size (bytes)", 104, DVW_CELL_NUMBER)
+        self.codecs = ["tc1", "zpaq", "zstd", "store"]
+        self.formats = ["TZIP", "ZIP", "7z", "TAR", "TAR.GZ"]
+        self.extensions = [".tzip", ".zip", ".7z", ".tar", ".tar.gz"]
+        self.levels = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+        self.filters = ["Archives", "*.tzip;*.zip;*.7z;*.tar;*.tar.gz;*.tgz;*.rar", "All files", "*.*"]
+
+    def add_source(self, path: str) -> None:
+        if path == "" or path in self.sources:
+            return
+        if path.find("\n") >= 0 or path.find("\r") >= 0:
+            self.status = "Unsupported newline in input path"
+            return
+        self.sources.append(path)
+
+    def set_listing(self, contents: str) -> None:
+        self.paths = []
+        self.kinds = []
+        self.sizes = []
+        for line in contents.split("\n"):
+            split_at: int = line.find("  ")
+            if split_at >= 5:
+                directory: bool = line.startswith("DIR ")
+                self.kinds.append("Folder" if directory else "File")
+                self.sizes.append("" if directory else line[line.find(" ") + 1:split_at])
+                self.paths.append(line[split_at + 2:])
+
+def extraction_path(folder: str, archive: str) -> str:
+    name: str = archive
+    for part in archive.replace("\\", "/").split("/"):
+        if part != "":
+            name = part
+    suffix: int = len(name) - 7 if name.lower().endswith(".tar.gz") else name.rfind(".")
+    if suffix > 0:
+        name = name[:suffix]
+    return folder + "/" + name + "_extracted"
+
+def perform(state: ArchiveWindow, action: str) -> bool:
+    if action == "open":
+        chosen: str = dialog.open_file("Open archive", state.filters)
+        if chosen == "":
+            return False
+        state.archive = chosen
+        state.destination = ""
         action = "list"
-    elif test:
+    elif action == "files":
+        for path in dialog.open_files("Choose input files"):
+            state.add_source(path)
+        return False
+    elif action == "folder":
+        state.add_source(dialog.open_folder("Choose input folder"))
+        return False
+    elif action == "destination":
+        if state.archive == "":
+            state.status = "Choose an archive path"
+            return False
+        chosen = dialog.open_folder("Choose extraction folder")
+        if chosen != "":
+            state.destination = extraction_path(chosen, state.archive)
+        return False
+    elif action == "save":
+        suffix: str = state.extensions[state.format_index]
+        chosen = dialog.save_file("Create archive", "", [state.formats[state.format_index], "*" + suffix])
+        if chosen == "":
+            return False
+        if not chosen.lower().endswith(suffix):
+            chosen += suffix
+        create_message: str = core.create(chosen, "\n".join(state.sources), state.codecs[state.codec_index], state.level_index + 1)
+        if create_message != "":
+            state.status = create_message
+            return False
+        state.archive = chosen
+        state.destination = ""
+        state.sources = []
+        action = "list"
+
+    if state.archive == "":
+        state.status = "Choose an archive path"
+        return False
+    message: str = ""
+    if action == "list":
+        state.opened = ""
+        state.set_listing("")
+        message = core.read_archive(state.archive, 0, "")
+        if message == "":
+            state.opened = state.archive
+            state.set_listing(core.last_result())
+    elif action == "test":
+        message = core.read_archive(state.archive, 1, "")
+    elif action == "extract":
+        if state.destination == "":
+            chosen = dialog.open_folder("Choose extraction folder")
+            if chosen == "":
+                return False
+            state.destination = extraction_path(chosen, state.archive)
+        message = core.read_archive(state.archive, 2, state.destination)
+    state.status = "Completed"
+    if message != "":
+        state.status = message
+    return message == ""
+
+def install_style(ui: Ui) -> None:
+    ui.style = dui_viewphone_light()
+    fonts: str = dui_win32_getenv("SystemRoot") + "/Fonts/"
+    normal: int = dui_fonts_load_file(fonts + "segoeui.ttf")
+    bold: int = dui_fonts_load_file(fonts + "seguisb.ttf")
+    if normal != 0:
+        ui.style.set_fonts_px(normal, bold if bold != 0 else normal, 14)
+
+def create_options(ui: Ui, state: ArchiveWindow) -> str:
+    action: str = ""
+    if ui.begin_modal("Create archive", 460):
+        ui.begin_row()
+        if ui.button("Add files…"):
+            action = "files"
+        if ui.button("Add folder…"):
+            action = "folder"
+        ui.begin_disabled(len(state.sources) == 0)
+        if ui.button("Clear"):
+            state.sources = []
+        ui.end_disabled()
+        ui.end_row()
+        if len(state.sources) == 0:
+            ui.label("Choose files or folders to compress.")
+        else:
+            ui.begin_scroll("archive-sources", 0, min(116, 26 * len(state.sources)))
+            for path in state.sources:
+                ui.label_fit(path, 0)
+            ui.end_scroll()
+        ui.separator()
+        ui.set_next_width(110)
+        state.format_index = ui.combo("Format", state.format_index, state.formats)
+        ui.begin_row()
+        if state.format_index == 0:
+            ui.set_next_width(110)
+            state.codec_index = ui.combo("Codec", state.codec_index, state.codecs)
+            ui.set_next_width(54)
+            state.level_index = ui.combo("Level", state.level_index, state.levels)
+        ui.end_row()
+        ui.begin_row()
+        ui.begin_disabled(len(state.sources) == 0)
+        if (dcl_push_button(ui, "Save archive…", DCL_BTN_PRIMARY, False) & DCL_R_CLICK) != 0:
+            action = "save"
+        ui.end_disabled()
+        if ui.button("Cancel"):
+            ui.close_modal()
+        ui.end_row()
+        if state.status != "Ready" and state.status != "Completed":
+            ui.label_wrap(state.status, 0)
+        ui.end_modal()
+    return action
+
+def extract_options(ui: Ui, state: ArchiveWindow) -> str:
+    action: str = ""
+    if ui.begin_modal("Extract archive", 460):
+        ui.label("Destination folder")
+        ui.set_next_width_fill()
+        state.destination = ui.text_edit_ex("##destination", state.destination, "New folder path", 0)
+        ui.begin_row()
+        if ui.button("Choose destination"):
+            action = "destination"
+        if (dcl_push_button(ui, "Extract files", DCL_BTN_PRIMARY, False) & DCL_R_CLICK) != 0:
+            action = "extract"
+        if ui.button("Cancel"):
+            ui.close_modal()
+        ui.end_row()
+        if state.status != "Ready" and state.status != "Completed":
+            ui.label_wrap(state.status, 0)
+        ui.end_modal()
+    return action
+
+def frame(ui: Ui, state: ArchiveWindow) -> str:
+    action: str = ""
+    ui.begin_row()
+    if (dcl_push_button(ui, "Open…", DCL_BTN_PRIMARY, False) & DCL_R_CLICK) != 0:
+        action = "open"
+    if ui.button("New archive…"):
+        state.status = "Ready"
+        ui.open_modal("Create archive")
+    ui.begin_disabled(state.archive == "")
+    if ui.button("Extract to…"):
+        state.status = "Ready"
+        ui.open_modal("Extract archive")
+    if ui.button("Verify"):
         action = "test"
-    elif extract:
-        action = "extract"
-    return [action, archive, source, destination, codecs[codec_index], str(level)]
+    ui.end_disabled()
+    ui.end_row()
+    ui.begin_row()
+    width_pt: int = ui.available_width() * 1000 // ui.scale_permille
+    ui.set_next_width(max(120, width_pt - 76))
+    previous: str = state.archive
+    state.archive = ui.text_edit_ex("##archive-path", state.archive, "Archive path", 0)
+    if ui.last.submitted and state.archive != "":
+        action = "list"
+    if previous != state.archive:
+        state.destination = ""
+    ui.begin_disabled(state.archive == "")
+    ui.set_next_width(68)
+    if ui.button("List"):
+        action = "list"
+    ui.end_disabled()
+    ui.end_row()
+    count: int = len(state.paths) if state.opened == state.archive else 0
+    state.columns.width_pt[0] = max(180, width_pt - state.columns.width_pt[1] - state.columns.width_pt[2] - 24)
+    table_height: int = (ui.screen_h - ui.ay) * 1000 // ui.scale_permille - 82
+    dvw_table_begin(ui, state.table, state.columns, "entries", count, 0, max(80, table_height), 24, "")
+    while dvw_table_next(ui, state.table):
+        row: int = state.table.row
+        if state.table.col == 0:
+            dvw_cell_text(ui, state.table, state.paths[row])
+        elif state.table.col == 1:
+            dvw_cell_text(ui, state.table, state.kinds[row])
+        else:
+            dvw_cell_number(ui, state.table, state.sizes[row])
+    dvw_table_end(ui, state.table)
+    if state.opened == state.archive and state.opened != "":
+        count_label: str = " entry" if count == 1 else " entries"
+        ui.label(str(count) + count_label + "   |   " + state.status)
+    else:
+        ui.label(state.status)
+    create_action: str = create_options(ui, state)
+    extract_action: str = extract_options(ui, state)
+    if create_action != "":
+        return create_action
+    if extract_action != "":
+        return extract_action
+    return action
+
+def render_frame(ui: Ui, inp: UiInput, state: ArchiveWindow) -> str:
+    ui.begin_frame(inp)
+    action: str = frame(ui, state)
+    ui.end_frame()
+    inp.frame_done()
+    return action
+
+def hidden_click(ui: Ui, inp: UiInput, state: ArchiveWindow, label: str, modal: str = "") -> str:
+    # DaoMaiUI records rendered hit rectangles as id, x, y, width, height, sense.
+    if modal != "":
+        ui.id_stack.append(ui._modal_id(modal))
+    target: int = ui.make_id(label)
+    if modal != "":
+        ui.id_stack.pop()
+    i: int = 0
+    while i < len(ui.hits):
+        if ui.hits[i] == target:
+            inp.pointer_move(ui.hits[i + 1] + ui.hits[i + 3] // 2,
+                             ui.hits[i + 2] + ui.hits[i + 4] // 2)
+            inp.pointer_button(DUI_BTN_PRIMARY, True)
+            render_frame(ui, inp, state)
+            inp.pointer_button(DUI_BTN_PRIMARY, False)
+            return render_frame(ui, inp, state)
+        i += 6
+    raise Exception("Widget was not rendered: " + label)
+
+def selftest(archive: str, output: str, snapshot: str) -> int:
+    ui = Ui()
+    inp = UiInput()
+    state = ArchiveWindow()
+    install_style(ui)
+    inp.screen_w = WINDOW_WIDTH
+    inp.screen_h = WINDOW_HEIGHT
+    state.archive = archive
+    perform(state, "list")
+    assert state.status == "Completed" and len(state.paths) > 0, "LIST failed"
+    render_frame(ui, inp, state)
+    assert hidden_click(ui, inp, state, "Verify") == "test", "Verify click was not dispatched"
+    perform(state, "test")
+    assert state.status == "Completed", "VERIFY failed"
+    assert hidden_click(ui, inp, state, "Open…") == "open", "Open click was not dispatched"
+    assert hidden_click(ui, inp, state, "List") == "list", "List click was not dispatched"
+    hidden_click(ui, inp, state, "New archive…")
+    assert ui.modal_is_open("Create archive"), "Create dialog did not open"
+    state.add_source(archive)
+    render_frame(ui, inp, state)
+    render_frame(ui, inp, state)
+    assert hidden_click(ui, inp, state, "Save archive…", "Create archive") == "save", "Save click was not dispatched"
+    hidden_click(ui, inp, state, "Cancel", "Create archive")
+    assert not ui.modal_is_open("Create archive"), "Create dialog did not close"
+    state.sources = []
+    inp.pointer_leave()
+    render_frame(ui, inp, state)
+    render_frame(ui, inp, state)
+    if snapshot != "":
+        fb = UiFramebuffer()
+        fb.resize(inp.screen_w, inp.screen_h)
+        dui_render(fb, ui.draw)
+        assert dui_win32_save_ppm(snapshot, fb.pix, fb.w, fb.h), "Screenshot failed"
+    hidden_click(ui, inp, state, "Extract to…")
+    assert ui.modal_is_open("Extract archive"), "Extract dialog did not open"
+    state.destination = output
+    render_frame(ui, inp, state)
+    render_frame(ui, inp, state)
+    assert hidden_click(ui, inp, state, "Extract files", "Extract archive") == "extract", "Extract click was not dispatched"
+    assert perform(state, "extract"), "Extract failed: " + state.status
+    print("PASS: hidden clicks on Open, List, Verify, New archive, Save archive, Cancel and Extract files")
+    return 0
 
 def main() -> int:
     win = UiWindow()
-    if not win.open("TigrZip - Archive Manager", 960, 630):
+    if not win.open("TigrZip - Archive Manager", WINDOW_WIDTH, WINDOW_HEIGHT):
         print("Cannot initialize DaoMaiUI window")
         return 1
     ui = Ui()
+    install_style(ui)
     inp = UiInput()
     fb = UiFramebuffer()
-    archive: str = ""
-    source: str = ""
-    destination: str = ""
-    codec_index: int = 0
-    level: int = 7
-    status: str = "Ready"
-    listing: str = ""
-    running: bool = True
-    while running and win.poll(inp, ui.out.repaint_after_ms):
-        ui.begin_frame(inp)
-        values: list[str] = frame(ui, archive, source, destination, codec_index, level, status, listing)
-        ui.end_frame()
-        archive = values[1]
-        source = values[2]
-        destination = values[3]
-        codec_index = int(values[4] == "zpaq") + int(values[4] == "zstd") * 2 + int(values[4] == "store") * 3
-        level = int(values[5])
-        inp.frame_done()
+    state = ArchiveWindow()
+    repaint: int = 0
+    while win.poll(inp, repaint):
+        action: str = render_frame(ui, inp, state)
         win.apply(ui.out)
         win.render_and_present(fb, ui.draw)
-        action = values[0]
+        repaint = ui.out.repaint_after_ms
         if action != "":
-            status = "Working..."
-            message = handle(action, archive, source, destination, values[4], level)
-            if message == "":
-                status = "Completed"
-                if action == "list":
-                    listing = core.last_result()
-            else:
-                status = message
+            completed: bool = perform(state, action)
+            if completed and (action == "save" or action == "extract"):
+                ui.close_modal()
+            repaint = 0
     win.close()
     return 0
 
-sys.exit(main())
+def run(args: list[str]) -> int:
+    if len(args) >= 4 and args[1] == "--ui-selftest":
+        return selftest(args[2], args[3], args[4] if len(args) >= 5 else "")
+    return main()
+
+sys.exit(run(sys.argv))

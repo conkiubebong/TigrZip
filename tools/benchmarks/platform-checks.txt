@@ -1,7 +1,0 @@
-Windows cross-compile artifacts produced by DaoMai 0.2.13:
-build/check-windows/tigrzip.exe:     PE32+ executable for MS Windows 6.00 (console), x86-64, 4 sections
-build/check-windows/tigrzip-gui.exe: PE32+ executable for MS Windows 6.00 (console), x86-64, 4 sections
-Not executed; no Windows DLL built.
-macOS x64: custom dylib C call unsupported.
-macOS arm64: direct imports currently require libSystem.B.dylib.
-Indirect fallback also rejected by compiler.

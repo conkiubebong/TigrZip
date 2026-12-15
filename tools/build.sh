@@ -14,9 +14,11 @@ esac
 OUT="$ROOT/dist/$TARGET"
 GEN="$ROOT/build/$TARGET/tigr"
 mkdir -p "$OUT" "$GEN"
-cmake -S "$ROOT" -B "$ROOT/build/$TARGET/native" -DCMAKE_BUILD_TYPE=Release -DTIGRZIP_OUTPUT_DIR="$OUT" ${CMAKE_EXTRA_ARGS:-}
+# Keep accepting the historical CLI-only flag. All Unix builds are CLI-only.
+if [ "${1:-}" = --cli-only ]; then shift; fi
+cmake -S "$ROOT" -B "$ROOT/build/$TARGET/native" -DCMAKE_BUILD_TYPE=Release -DTIGRZIP_OUTPUT_DIR="$OUT" ${CMAKE_EXTRA_ARGS:-} "$@"
 cmake --build "$ROOT/build/$TARGET/native" --config Release --parallel
-cp main.tg core/core.tg app/gui.tg "$GEN/"
+cp main.tg core/core.tg "$GEN/"
 sed "s|@LIB@|$LIB|g" core/ffi.tg.in > "$GEN/ffi.tg"
 "$DAOMAI" build "$GEN/main.tg" --path "$TIGR_HOME" --path "$ROOT/modules" --target "$TARGET" --release -o "$OUT/tigrzip"
 echo "DaoMaiUI GUI is Windows x64 only; build it with tools/build.ps1."

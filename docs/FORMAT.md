@@ -5,7 +5,7 @@ The Tigr application writes header, selects codec and verifies metadata. One 64-
 | Offset | Bytes | Field |
 |---|---:|---|
 | 0 | 8 | ASCII TIGRZIP2 |
-| 8 | 1 | 0=STORE, 1=Zstd frame, 2=libzpaq level-2 stream |
+| 8 | 1 | 0=STORE, 1=Zstd frame, 2=libzpaq stream |
 | 9 | 7 | Reserved, zero |
 | 16 | 8 | Raw solid TAR size (little-endian u64) |
 | 24 | 8 | Payload size (little-endian u64) |

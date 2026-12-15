@@ -4,3 +4,15 @@ name = "tigr_daomaiui"
 version = "v0.3.2"
 url = "https://github.com/conkiubebong/tigr_daomaiui/releases/download/v0.3.2/tigr_daomaiui-v0.3.2.zip"
 sha256 = "b5f1826653444c69000686b5ebea8ae13499dc67901bf90f8c5451c1c2756a00"
+
+[[package]]
+name = "tigr_dialog"
+version = "v0.2.0"
+url = "https://github.com/conkiubebong/tigr_dialog/releases/download/v0.2.0/tigr_dialog-v0.2.0.zip"
+sha256 = "6e62c13d3701cb3c9d9a43f2b7f98fe7ff0d998095389f959db48cc1c1f47da0"
+
+[[package]]
+name = "tigr_win32"
+version = "v0.2.1"
+url = "https://github.com/conkiubebong/tigr_win32/releases/download/v0.2.1/tigr_win32-v0.2.1.zip"
+sha256 = "b4fa877d6f3efc56e8909147f381837568d137012a96dbcabda8b40ba55a2797"

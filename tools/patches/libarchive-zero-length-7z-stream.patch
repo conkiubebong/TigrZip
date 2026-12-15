@@ -1,0 +1,21 @@
+diff --git a/libarchive/archive_read_support_format_7zip.c b/libarchive/archive_read_support_format_7zip.c
+--- a/libarchive/archive_read_support_format_7zip.c
++++ b/libarchive/archive_read_support_format_7zip.c
+@@ -3865,9 +3865,14 @@ read_stream(struct archive_read *a, const void **buff, size_t size,
+ 		 * All current folder's pack streams have been
+ 		 * consumed. Switch to next folder.
+ 		 */
+-		if (zip->folder_index == 0 &&
+-		    (zip->si.ci.folders[zip->entry->folderIndex].skipped_bytes
+-		     || zip->folder_index != zip->entry->folderIndex)) {
++		if (zip->entry->folderIndex < zip->si.ci.numFolders &&
++		    (zip->folder_index < zip->entry->folderIndex ||
++		     (zip->folder_index == 0 &&
++		      zip->si.ci.folders[zip->entry->folderIndex].skipped_bytes))) {
++			/*
++			 * An empty file may have its own packed stream.
++			 * No data call is made for that file.
++			 */
+ 			zip->folder_index = zip->entry->folderIndex;
+ 			skip_bytes =
+ 			    zip->si.ci.folders[zip->folder_index].skipped_bytes;

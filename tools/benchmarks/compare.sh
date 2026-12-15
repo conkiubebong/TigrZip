@@ -2,7 +2,7 @@
 # Compare actual archive byte size + elapsed wall time on the same input.
 # Optional RAR5 baseline: set RAR=/absolute/path/to/rar (not bundled).
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 BIN=${TIGRZIP_BIN:-"$ROOT/dist/linux-x64/run.sh"}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT HUP INT TERM

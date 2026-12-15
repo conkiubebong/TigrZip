@@ -8,10 +8,10 @@ The application follows the large-application layout from `tigr-anything`.
 | `main.tg` | CLI entry | Parses `add`, `list`, `test` and `extract`. |
 | `core/` | `core/core.tg` | TZIP v2 metadata, codec selection, archive orchestration and verification. |
 | `core/ffi.tg.in` | Native ABI | Generated per-target declarations for `native_logic`. |
-| `app/` | `app/gui.tg` | DaoMaiUI window and user interaction. It calls `core` only. |
+| `app/` | `app/gui.tg` | DaoMaiUI archive manager, Windows file dialogs, and hidden pointer-input tests. |
 | `native_logic/` | `bridge.cpp` | C++17 adapter for libarchive, Zstandard and vendored libzpaq. |
 | `vendor/zpaq/` | Upstream source | License-compatible upstream ZPAQ implementation. |
-| `tests/` | `smoke.sh` | Codec, archive-format, interoperability, corruption and no-overwrite checks. |
+| `tests/` | `smoke.sh`, `windows-smoke.ps1` | Codec and archive checks on Linux and Windows, with a hidden GUI test on Windows. |
 | `tools/` | build/run/benchmark scripts | Development and packaging helpers; generated output is ignored. |
 
 Dependency direction:
@@ -21,6 +21,7 @@ app/gui.tg ──> core/core.tg ──> core/ffi.tg ──> native_logic/bridge.
 main.tg    ──> core/core.tg ──> core/ffi.tg ──> native_logic/bridge.cpp
 ```
 
-`core/` does not import UI code. `app/` imports `daomaiui` only at the GUI
-boundary. The installed `tigr_daomaiui` package is a development dependency and
-is excluded from Git by `.gitignore`.
+The GUI imports `daomaiui` from `tigr_daomaiui`, `dialog_win` from
+`tigr_dialog`, and uses `tigr_win32` through the Windows dialog adapter.
+The CLI uses the same archive core and native adapter. Tigr module versions
+are pinned in `tigr.modules.lock`.

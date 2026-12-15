@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <locale.h>
 #include <random>
 #include <set>
 #include <sstream>
@@ -30,9 +31,32 @@ namespace {
 using U=uint64_t;
 constexpr U LIMIT=64ULL*1024*1024*1024;
 constexpr size_t BUFFER=1024*1024;
+#ifdef _WIN32
+// Windows CLI and GUI call this ABI serially. Avoid registering C++ TLS
+// destructors for a DLL whose lifetime is managed by the Tigr executable.
+std::string result, error;
+#else
 thread_local std::string result, error;
+#endif
 struct Error:std::runtime_error {using std::runtime_error::runtime_error;};
 #define CHECK(c,m) do { if(!(c)) throw Error(m); } while(0)
+// libarchive translates entry names through the calling thread's locale.
+struct ArchiveLocale {
+#ifndef _WIN32
+    locale_t utf8;
+    locale_t previous;
+    ArchiveLocale():utf8(newlocale(LC_CTYPE_MASK,"C.UTF-8",nullptr)),previous(nullptr) {
+        if(!utf8) utf8=newlocale(LC_CTYPE_MASK,"en_US.UTF-8",nullptr);
+        CHECK(utf8,"No UTF-8 locale available");
+        previous=uselocale(utf8);
+        if(!previous){
+            freelocale(utf8);
+            throw Error("Cannot select UTF-8 locale");
+        }
+    }
+    ~ArchiveLocale(){uselocale(previous);freelocale(utf8);}
+#endif
+};
 template<class F> int guard(F fn){try { error.clear(); fn(); return 0; } catch(const std::exception& e){error=e.what();return -1;} catch(...){error="Unknown native failure";return -1;}}
 fs::path path(const char* s){CHECK(s && *s,"Empty path"); return fs::u8path(s);}
 std::string utf(const fs::path& p){return p.u8string();}
@@ -63,7 +87,7 @@ fs::path scratch(const fs::path& parent){
     throw Error("Unable to reserve temporary directory");
 }
 struct Temp {fs::path p; explicit Temp(const fs::path& dir):p(scratch(dir)){} ~Temp(){std::error_code ec;fs::remove_all(p,ec);}};
-std::ifstream infile(const fs::path& p,U offset=0){std::ifstream f(p,std::ios::binary);CHECK(f,"Cannot open input");f.seekg(std::streamoff(offset));CHECK(f,"Cannot seek input");return f;}
+std::ifstream infile(const fs::path& p,U offset=0){std::ifstream f(p,std::ios::binary);CHECK(f,"Cannot open input");if(offset){f.seekg(std::streamoff(offset));CHECK(f,"Cannot seek input");}return f;}
 std::ofstream outfile(const fs::path& p){std::ofstream f(p,std::ios::binary|std::ios::trunc);CHECK(f,"Cannot open output");return f;}
 void write_bytes(std::ostream& f,const char* b,size_t n){f.write(b,std::streamsize(n));CHECK(f,"Write failed");}
 void close(std::ofstream& f){f.close();CHECK(f,"Closing output failed");}
@@ -106,25 +130,58 @@ void open_write(archive* a,const fs::path& p){
     archeck(a,archive_write_open_filename(a,p.c_str()));
 #endif
 }
-struct PackState{std::set<std::string> names; U total=0;size_t count=0;fs::path excluded;};
+struct PackState {
+    std::set<std::string> names;
+    U total=0;
+    size_t count=0;
+    fs::path excluded;
+    std::vector<char> buffer=std::vector<char>(BUFFER);
+};
 void add(archive* a,const fs::path& source,const std::string& name,PackState& st){
     safe(name);CHECK(++st.count<=100000&&st.names.insert(lower(name)).second,"Too many or duplicate input names");
-    CHECK(fs::weakly_canonical(source)!=st.excluded,"Output lies inside input");
     auto status=fs::symlink_status(source);
     CHECK(!fs::is_symlink(status),"Input links are unsupported");
     bool dir=fs::is_directory(status);CHECK(dir||fs::is_regular_file(status),"Input is not a regular file");
     U size=dir?0:fs::file_size(source);CHECK(size<=LIMIT-st.total,"Input size limit");st.total+=size;
-    Entry e;archive_entry_set_pathname_utf8(e.e,name.c_str());archive_entry_set_filetype(e.e,dir?AE_IFDIR:AE_IFREG);archive_entry_set_perm(e.e,dir?0755:0644);archive_entry_set_size(e.e,size);
+    Entry e;
+#ifdef _WIN32
+    archive_entry_copy_pathname_w(e.e,fs::u8path(name).c_str());
+#else
+    archive_entry_set_pathname_utf8(e.e,name.c_str());
+#endif
+    archive_entry_set_filetype(e.e,dir?AE_IFDIR:AE_IFREG);
+    archive_entry_set_perm(e.e,dir?0755:0644);
+    archive_entry_set_size(e.e,size);
     archeck(a,archive_write_header(a,e.e));
-    if(!dir){auto in=infile(source);std::vector<char>b(BUFFER);U total=0;while(in){in.read(b.data(),b.size());auto n=in.gcount();if(n){total+=U(n);CHECK(total<=size,"Input changed");auto wrote=archive_write_data(a,b.data(),size_t(n));CHECK(wrote==n,"Archive short write");}}CHECK(in.eof()&&total==size,"Input changed");}
+    if(!dir){
+        auto in=infile(source);
+        U written=0;
+        while(in){
+            in.read(st.buffer.data(),st.buffer.size());
+            auto n=in.gcount();
+            if(n){
+                written+=U(n);
+                CHECK(written<=size,"Input changed");
+                CHECK(archive_write_data(a,st.buffer.data(),size_t(n))==n,"Archive short write");
+            }
+        }
+        CHECK(in.eof()&&written==size,"Input changed");
+    }
     archeck(a,archive_write_finish_entry(a));
     if(dir){std::vector<fs::path> children;for(auto& child:fs::directory_iterator(source))children.push_back(child.path());std::sort(children.begin(),children.end());for(auto& p:children)add(a,p,name+"/"+utf(p.filename()),st);}
 }
 void pack(const fs::path& out,int format,const std::string& inputs,const std::string& excluded){
+    ArchiveLocale locale;
     CHECK(!fs::exists(out),"Archive output exists");Writer w;
     if(format==0) archeck(w.a,archive_write_set_format_pax_restricted(w.a));
-    else if(format==1) archeck(w.a,archive_write_set_format_zip(w.a));
-    else if(format==2) archeck(w.a,archive_write_set_format_7zip(w.a));
+    else if(format==1){
+        archeck(w.a,archive_write_set_format_zip(w.a));
+        archeck(w.a,archive_write_set_format_option(w.a,"zip","hdrcharset","UTF-8"));
+    }
+    else if(format==2){
+        archeck(w.a,archive_write_set_format_7zip(w.a));
+        archeck(w.a,archive_write_set_format_option(w.a,"7zip","compression","lzma2"));
+    }
     else if(format==3){archeck(w.a,archive_write_set_format_pax_restricted(w.a));archeck(w.a,archive_write_add_filter_gzip(w.a));}
     else throw Error("Unknown archive type");
     PackState st;st.excluded=fs::weakly_canonical(fs::u8path(excluded.empty()?utf(out):excluded));
@@ -133,9 +190,12 @@ void pack(const fs::path& out,int format,const std::string& inputs,const std::st
     auto abs_out=fs::weakly_canonical(out);
     while(std::getline(check_inputs,item,'\n')){
         auto source=fs::weakly_canonical(fs::absolute(fs::u8path(item)));
+        CHECK(source!=st.excluded,"Output lies inside input");
         if(fs::is_directory(source)) {
             auto relative=abs_out.lexically_relative(source);
             CHECK(relative.empty() || *relative.begin()=="..", "Archive stage is inside input folder; choose a separate output location");
+            auto output_relative=st.excluded.lexically_relative(source);
+            CHECK(output_relative.empty() || *output_relative.begin()=="..","Output lies inside input");
         }
     }
     open_write(w.a,out);
@@ -143,8 +203,41 @@ void pack(const fs::path& out,int format,const std::string& inputs,const std::st
     while(std::getline(ss,item,'\n')){CHECK(!item.empty(),"Empty input");auto p=fs::absolute(fs::u8path(item)).lexically_normal();while(p.filename().empty()&&p.has_parent_path()&&p.parent_path()!=p)p=p.parent_path();add(w.a,p,utf(p.filename()),st);}
     CHECK(st.count>0,"No inputs");archeck(w.a,archive_write_close(w.a));
 }
+void scan_data(archive* reader, archive_entry* entry, U size, std::ofstream* output){
+    // Sparse entries use the byte-stream API so libarchive expands the holes.
+    if(archive_entry_sparse_count(entry)>0){
+        std::vector<char> bytes(BUFFER);
+        U total=0;
+        for(;;){
+            auto count=archive_read_data(reader,bytes.data(),bytes.size());
+            CHECK(count>=0,archive_error_string(reader)?archive_error_string(reader):"Archive decode failed");
+            if(count==0) break;
+            CHECK(U(count)<=size-total,"Decoded size exceeds header");
+            total+=U(count);
+            if(output) write_bytes(*output,bytes.data(),size_t(count));
+        }
+        CHECK(total==size,"Decoded size mismatch");
+        return;
+    }
+    U total=0;
+    for(;;){
+        const void* bytes=nullptr;
+        size_t count=0;
+        la_int64_t offset=0;
+        int status=archive_read_data_block(reader,&bytes,&count,&offset);
+        if(status==ARCHIVE_EOF) break;
+        archeck(reader,status);
+        CHECK(offset>=0&&U(offset)==total,"Unexpected archive data offset");
+        CHECK(count<=size-total,"Decoded size exceeds header");
+        total+=count;
+        if(output&&count) write_bytes(*output,static_cast<const char*>(bytes),count);
+    }
+    CHECK(total==size,"Decoded size mismatch");
+}
 void scan(const fs::path& src,const fs::path* root,int mode){
-    Reader r;open_read(r.a,src);archive_entry* e=nullptr;std::set<std::string> names,files;U total=0;size_t count=0;std::vector<char>b(BUFFER);result.clear();
+    ArchiveLocale locale;
+    fs::path created_parent;
+    Reader r;open_read(r.a,src);archive_entry* e=nullptr;std::set<std::string> names,files;U total=0;size_t count=0;result.clear();
     for(;;){int rc=archive_read_next_header(r.a,&e);if(rc==ARCHIVE_EOF)break;archeck(r.a,rc);
       CHECK(++count<=100000,"Too many entries");const char* raw=archive_entry_pathname_utf8(e);if(!raw)raw=archive_entry_pathname(e);CHECK(raw,"Missing name");
       std::string n(raw);while(n.size()>2&&n.compare(0,2,"./")==0)n.erase(0,2);while(!n.empty()&&n.back()=='/')n.pop_back();
@@ -154,8 +247,18 @@ void scan(const fs::path& src,const fs::path* root,int mode){
       auto size=archive_entry_size(e);CHECK(size>=0&&U(size)<=LIMIT-total,"Archive exceeds size limit");total+=U(size);
       if(mode==0){auto line=std::string(dir?"DIR ":"FILE ")+std::to_string(size)+"  "+n+"\n";CHECK(result.size()+line.size()<16*1024*1024,"Listing exceeds display limit");result+=line;continue;}
       if(dir){if(root)fs::create_directories(*root/rel);continue;}
-      std::ofstream f;if(root){auto dst=*root/rel;fs::create_directories(dst.parent_path());CHECK(!fs::exists(dst),"Output entry conflict");f=outfile(dst);}
-      U read=0;for(;;){auto nn=archive_read_data(r.a,b.data(),b.size());CHECK(nn>=0,archive_error_string(r.a)?archive_error_string(r.a):"Archive decode failed");if(!nn)break;read+=U(nn);CHECK(read<=U(size),"Decoded size exceeds header");if(root)write_bytes(f,b.data(),size_t(nn));}CHECK(read==U(size),"Decoded size mismatch");if(root)close(f);
+      std::ofstream f;if(root){
+          auto dst=*root/rel;
+          auto parent=dst.parent_path();
+          if(parent!=created_parent){
+              fs::create_directories(parent);
+              created_parent=parent;
+          }
+          CHECK(!fs::exists(dst),"Output entry conflict");
+          f=outfile(dst);
+      }
+      scan_data(r.a,e,U(size),root?&f:nullptr);
+      if(root) close(f);
     }
     for(auto& n:names){for(size_t i=n.find('/');i!=std::string::npos;i=n.find('/',i+1))CHECK(!files.count(n.substr(0,i)),"File used as directory");}
     archeck(r.a,archive_read_close(r.a));

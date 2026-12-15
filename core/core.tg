@@ -110,6 +110,7 @@ def create_tzip_internal(output: str, sources: str, codec: str, level: int, stag
     return ""
 
 def archive_format(output: str) -> int:
+    output = output.lower()
     if output.endswith(".tar"):
         return 0
     if output.endswith(".zip"):
@@ -127,10 +128,10 @@ def create(output: str, sources: str, codec: str, level: int) -> str:
         return "Level must be 1..9"
     if codec != "tc1" and codec != "zpaq" and codec != "zstd" and codec != "store":
         return "Unknown codec"
-    if not output.endswith(".tzip"):
+    if not output.lower().endswith(".tzip"):
         f: int = archive_format(output)
         if f < 0:
-            return "Output must end in .tzip, .zip, .7z, .tar, .tar.gz"
+            return "Output must end in .tzip, .zip, .7z, .tar, .tar.gz, or .tgz"
         a: list[u8] = output.encode_utf8z()
         b: list[u8] = sources.encode_utf8z()
         if ffi.tz_standard_create(a, i32(f), b) != i32(0):

@@ -1,29 +1,24 @@
-# TigrZip — bản native Tigr 0.2.0
+# TigrZip 0.2.0
 
-Bản này không có source Python và không cần Python để chạy. Source CLI, định dạng, điều phối codec, GUI logic viết Tigr. Thư viện gốc libzpaq được tích hợp qua C ABI; cả source thư viện C++ và native bridge đều có trong repo. Libarchive và Zstd là dependency hệ thống; GUI dùng module `tigr_daomaiui`.
+TigrZip viết CLI, GUI và xử lý định dạng TZIP bằng Tigr. Native bridge C++ sử dụng libarchive, Zstandard và libzpaq. Python chỉ dùng để chạy benchmark.
 
-## Chế độ nén
+## Cài và sử dụng
 
-- STORE, Zstd, ZPAQ thật.
-- TC1 tự chọn payload nhỏ nhất; level >=7 thử cả ZPAQ level 5.
-- Solid TAR stream với SHA-256 dữ liệu nguyên bản.
-- Benchmark thật trên corpus mã nguồn nhỏ: ZPAQ 18.533 bytes, Zstd 22.852 bytes, 7z 22.283 bytes. Không có RAR encoder trong môi trường kiểm thử, chưa khẳng định thắng RAR5.
+Giải nén gói phù hợp vào một thư mục. Giữ các thư viện đi kèm cạnh chương trình. Trên Windows, mở `tigrzip-gui.exe` để dùng giao diện DaoMai đỏ–trắng hoặc chạy `tigrzip.exe` trong PowerShell. Trên Linux, dùng `./run.sh` trong thư mục vừa giải nén. [Tải TigrZip](https://github.com/conkiubebong/TigrZip/releases)
 
-## Chạy Linux
+    ./run.sh add data.tzip --codec zpaq --level 5 ./folder
+    ./run.sh list data.tzip
+    ./run.sh test data.tzip
+    ./run.sh extract data.tzip -o output
 
-    dist/linux-x64/run.sh --version
-    dist/linux-x64/run.sh add data.tzip --codec zpaq --level 5 ./folder
-    dist/linux-x64/run.sh extract data.tzip -o output
-    dist/linux-x64/run.sh extract file.rar -o rar-output
+Giao diện có thanh thao tác mở, tạo, giải nén và kiểm tra archive. Hộp thoại tạo nhận nhiều file và thư mục, đồng thời cho chọn định dạng trước khi lưu.
 
-## Build Windows
+## Định dạng
 
-Cài compiler DaoMai 0.2.13, Visual Studio C++ Build Tools, CMake, libarchive và zstd (ví dụ vcpkg). Chạy `daomai install tigr_daomaiui`, dùng `tools/build.ps1`, xem docs/BUILD.md. GUI DaoMaiUI cần được kiểm thử trên Windows native.
+- TZIP v2 có các chế độ STORE, Zstd, ZPAQ và TC1. TC1 chọn payload nhỏ nhất từ STORE và Zstd, đồng thời thử ZPAQ ở mức từ 7 trở lên.
+- ZIP, 7z, TAR và TAR.GZ/TGZ có thể tạo, xem nội dung, kiểm tra và giải nén.
+- Đã kiểm tra đọc và giải nén RAR4 STORE và RAR5 nén bằng fixture. RAR có link hoặc mục đặc biệt bị từ chối.
 
-## Giới hạn
+Đích giải nén phải là thư mục mới. Phiên bản này chưa hỗ trợ mật khẩu, chia tập hoặc chỉnh sửa archive đã tạo. TZIP v2 chỉ đọc archive đúng phiên bản định dạng. Gói Linux x64 có CLI, còn Windows x64 có CLI và GUI. Bản macOS đang vướng FFI của DaoMai 0.2.13.
 
-- RAR5 compressed thật đã test extraction trên Linux; RAR4 STORE cũng qua test. RAR4 fixture chứa links bị từ chối chủ ý. Không khẳng định full tương thích encrypted/solid/multipart.
-- GUI dùng DaoMaiUI thông qua module Tigr, chưa kiểm thử tương tác trực tiếp trên Windows.
-- macOS chưa build được vì compiler Tigr v0.2.13 chưa hỗ trợ FFI custom dylib và indirect C call cần thiết.
-- TZIP v2 khác TZIP v1 của bản Python trước.
-- Không dùng Python cho engine, CLI, GUI hay scripts. Đây là bản phát triển, chưa phải bản phát hành hoàn chỉnh.
+Xem [cách build](docs/BUILD.md), [định dạng TZIP](docs/FORMAT.md) và [kết quả kiểm thử và benchmark](docs/VERIFICATION.md).

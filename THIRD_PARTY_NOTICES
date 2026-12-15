@@ -7,5 +7,18 @@ libzpaq.h Git blob SHA-1: 723db337217cbacf68d2be74386dc6163a157537
 Both verified byte-identical. Matt Mahoney source public-domain dedication; embedded divsufsort section MIT (Yuta Mori). Preserve original file notices and COPYING.
 RAR fixtures from libarchive v3.7.4, see tests/fixtures/README.md and LICENSE-libarchive.
 
-System dependencies not bundled: libarchive (BSD-family, per-file terms), Zstd (BSD option), C/C++ runtime; optional Tcl/Tk (permissive). DaoMai compiler is separately licensed MIT OR Apache-2.0 at https://github.com/conkiubebong/Tigr, not bundled.
-For releases redistribute notices of actual dependency versions used.
+Standard archive support uses libarchive (BSD-family, per-file terms) and Zstd (BSD option).
+Release binaries use libarchive 3.8.11 with the patch in tools/patches.
+https://github.com/libarchive/libarchive/tree/v3.8.11
+The Linux release uses zlib-ng 2.3.3 in zlib compatibility mode.
+https://github.com/zlib-ng/zlib-ng/tree/2.3.3
+
+The Windows bundle uses MinGW GCC 14.2 and MSYS2 builds of bzip2 1.0.8-4,
+libb2 0.98.1-3, libiconv 1.19.1-1, LZ4 1.11.1-3, XZ 5.8.5-1,
+zlib 1.4-3, and Zstd 1.6.0-1.
+https://github.com/msys2/MINGW-packages
+https://ftp.gnu.org/gnu/gcc/gcc-14.2.0/
+The Windows GUI uses DaoMaiUI, tigr_dialog, and tigr_win32. Their exact releases
+and hashes are recorded in tigr.modules.lock.
+DaoMai compiler is separately licensed MIT OR Apache-2.0 at https://github.com/conkiubebong/Tigr.
+Binary bundles carry the notices for the included dependencies.

@@ -2,20 +2,21 @@
 
 ![TigrZip](assets/branding/TigrZip-banner.png)
 
-No Python runtime or Python source. The CLI, TZIP header, archive policy, codec selection, and GUI application logic are written in Tigr (.tg), built by official DaoMai 0.2.13. The complete native adapter is C++ and incorporates the genuine upstream libzpaq. Standard archive compatibility uses libarchive. The GUI uses the installed `tigr_daomaiui` module and its native Win32 back end.
+The CLI, TZIP header, archive policy, codec selection, and Windows GUI are written in Tigr and built with DaoMai 0.2.13. The C++ adapter uses libarchive, Zstandard, and the upstream libzpaq. The compact DaoMaiUI window opens, lists, verifies, creates, and extracts archives. Running TigrZip requires no Python runtime.
 
 Original application code: MIT OR Apache-2.0. Dependencies retain their own licenses.
 
-## Run verified Linux x64 build
+## Run a release
 
-    chmod +x dist/linux-x64/run.sh dist/linux-x64/tigrzip
-    dist/linux-x64/run.sh --version
-    dist/linux-x64/run.sh add project.tzip --codec zpaq --level 5 ./project
-    dist/linux-x64/run.sh list project.tzip
-    dist/linux-x64/run.sh test project.tzip
-    dist/linux-x64/run.sh extract project.tzip -o restored
+Extract the package for your platform and keep the companion libraries beside the executables. On Windows, open `tigrzip-gui.exe` for the archive manager or use `tigrzip.exe` in PowerShell. On Linux, use the launcher from a terminal.
 
-The packaged Linux adapter needs system libarchive, Zstd, libc and C++ libraries. The DaoMaiUI GUI is built for Windows x64 with `tools/build.ps1`.
+    ./run.sh --version
+    ./run.sh add project.tzip --codec zpaq --level 5 ./project
+    ./run.sh list project.tzip
+    ./run.sh test project.tzip
+    ./run.sh extract project.tzip -o restored
+
+See the [release downloads](https://github.com/conkiubebong/TigrZip/releases) and [quick start](docs/QUICKSTART.md) for system requirements.
 
 ## Codecs and features
 
@@ -41,9 +42,8 @@ Read [build guide](docs/BUILD.md), [format](docs/FORMAT.md), [verification](docs
 
 | Target | Evidence |
 |---|---|
-| Linux x64 | Native CLI/adapter previously verified with real ZPAQ and compressed RAR5; rerun is blocked here by missing `libarchive.so.13`. |
-| Windows x64 | CLI and DaoMaiUI GUI compile gates pass with DaoMai 0.2.13; native DLL/runtime still requires the Windows dependency toolchain for live verification. |
-| Windows x64 | CLI and GUI cross-compiled to PE with DaoMai 0.2.13; native DLL build and runtime not tested on Windows. |
+| Linux x64 | Native CLI exercised on Debian 13 under WSL2 with codec, Unicode filename, format, and RAR fixture tests. |
+| Windows x64 | Native CLI exercised with the same format families and Unicode filenames. The GUI is checked with hidden DaoMaiUI mouse clicks. |
 | macOS Intel / Apple Silicon | Target scripts included, but compiler 0.2.13 blocks custom dylib FFI/indirect calls; not supported yet. |
 | Android / iOS | Not supported. |
 
@@ -57,8 +57,6 @@ Read [build guide](docs/BUILD.md), [format](docs/FORMAT.md), [verification](docs
 - vendor/zpaq/: genuine upstream source and notices
 - assets/: PNG/ICO/ICNS original brand identity
 - tests/: shell smoke test and independent RAR fixtures
-- tools/benchmarks/: measured compression results
+- tools/benchmarks/: reproducible compression benchmarks
 - tools/: target-native builds and runner
 - dist/: generated build output, ignored by Git
-
-No proprietary WinRAR or 7-Zip-zstd implementation is copied.
