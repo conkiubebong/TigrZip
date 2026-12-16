@@ -8,7 +8,9 @@ Original application code: MIT OR Apache-2.0. Dependencies retain their own lice
 
 ## Run a release
 
-Extract the package for your platform and keep the companion libraries beside the executables. On Windows, open `tigrzip-gui.exe` for the archive manager or use `tigrzip.exe` in PowerShell. On Linux, use the launcher from a terminal.
+On Windows x64, run [TigrZip Setup](https://github.com/conkiubebong/TigrZip/releases/download/v0.3.0/TigrZip-v0.3.0-windows-x64-Setup.exe) and open **TigrZip** from the Start menu. Setup installs for the current user. Windows Settings lists TigrZip under installed apps for removal.
+
+For portable use, extract the package and keep the companion libraries beside the executables. On Windows, open `tigrzip-gui.exe` for the archive manager or use `tigrzip.exe` in PowerShell. On Linux, use the launcher from a terminal.
 
     ./run.sh --version
     ./run.sh add project.tzip --codec zpaq --level 5 ./project

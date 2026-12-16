@@ -1,5 +1,11 @@
 # TigrZip verification
 
+## v0.3.0 Windows Setup
+
+The published Setup executable embeds the verified Windows x64 ZIP. The lifecycle test ran on Windows 10 x64 under a standard token and installed to a temporary path with spaces and Vietnamese characters. Every installed payload file matched the portable ZIP by SHA-256. The Start menu shortcut resolved to the installed GUI, which opened and closed successfully. The installed CLI and the hidden GUI smoke tests passed.
+
+Reinstalling the same version succeeded. Uninstall removed the installed files, Start menu shortcut, and Windows uninstall registration and retained a user-owned file. The release includes a separate SHA-256 file for the setup executable. [Windows installer build and test commands](BUILD.md#windows-x64-setup)
+
 ## v0.3.0 archive and interface checks
 
 - The Linux x64 and Windows x64 packages were tested after unpacking. Each passed the regular TZIP, ZIP, 7z, TAR, TAR.GZ/TGZ and RAR fixture checks, including names with Vietnamese characters. The new suite covered AES, hidden 7z names, missing or wrong passwords, numbered volumes, missing volumes, replacement, deletion, and streaming a binary entry larger than 16 MiB. Restored trees were compared by SHA-256.

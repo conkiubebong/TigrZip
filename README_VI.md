@@ -4,7 +4,9 @@ TigrZip viết CLI, GUI và xử lý TZIP bằng Tigr. Phần native dùng libar
 
 ## Cài và sử dụng
 
-Giải nén gói phù hợp vào một thư mục. Giữ các thư viện đi kèm cạnh chương trình. Trên Windows, mở `tigrzip-gui.exe` để dùng giao diện DaoMai đỏ–trắng hoặc chạy `tigrzip.exe` trong PowerShell. Trên Linux, dùng `./run.sh` trong thư mục vừa giải nén. [Tải TigrZip](https://github.com/conkiubebong/TigrZip/releases)
+Trên Windows x64, chạy [TigrZip Setup](https://github.com/conkiubebong/TigrZip/releases/download/v0.3.0/TigrZip-v0.3.0-windows-x64-Setup.exe) rồi mở **TigrZip** từ menu Start. Bộ cài dùng tài khoản hiện tại. Để gỡ, tìm **TigrZip** trong danh sách ứng dụng đã cài của Windows.
+
+Với bản portable, giải nén toàn bộ gói và giữ các thư viện cạnh chương trình. Trên Windows, mở `tigrzip-gui.exe` hoặc chạy `tigrzip.exe` trong PowerShell. Trên Linux, dùng `./run.sh` trong thư mục vừa giải nén. [Tải TigrZip](https://github.com/conkiubebong/TigrZip/releases)
 
     ./run.sh add data.tzip --codec zpaq --level 5 ./folder
     ./run.sh list data.tzip

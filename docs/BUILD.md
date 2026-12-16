@@ -33,6 +33,20 @@ Use the full `7z.dll` from the [7-Zip 26.06 x64 release](https://github.com/ip7z
 
 Put libarchive, Zstd and their transitive DLLs beside tigrzip_backend.dll or on PATH. The optional GUI test sends synthetic pointer moves and clicks through the same DaoMaiUI frame used by the Win32 window. It runs without opening a window. Pass `-Snapshot path.ppm` to retain the rendered archive view.
 
+## Windows x64 Setup
+
+Build the installer with NSIS 3.13 and the matching Windows release ZIP. Supply the ZIP SHA-256 published with the release. The builder embeds the ZIP contents and generates the list of installer-owned paths to remove. Setup defaults to `%LOCALAPPDATA%\Programs\TigrZip` and creates a Start menu shortcut and a current-user uninstall entry. [NSIS downloads](https://nsis.sourceforge.io/Download)
+
+```powershell
+$zip = '.\tigrzip-v0.3.0-windows-x64.zip'
+$setup = '.\TigrZip-v0.3.0-windows-x64-Setup.exe'
+$sha256 = 'cebc0cfd4953086acbfc2eb6db1b8d82f7ae56af513156d609cc8a3be5d866d8'
+.\tools\package-windows-setup.ps1 -PortableZip $zip -Sha256 $sha256 -Version 0.3.0 -Output $setup
+.\tests\windows-setup.ps1 -Setup $setup -PortableZip $zip -Version 0.3.0
+```
+
+Run the lifecycle test with a clean Windows account. It uses a temporary install path with spaces and Vietnamese characters, checks the installed files against the ZIP, opens and closes the native GUI, and runs the CLI and hidden GUI smoke tests. It then reinstalls and verifies that uninstall removes the registered application, shortcut and installer-owned files while retaining a user-owned file.
+
 ## macOS: compiler blocker
 
 The C++ bridge is portable C++17. Intended target build logic is included in tools/build.sh. Compiler 0.2.13 rejects custom dylib direct calls on macOS x64 and ARM64 and rejects tested indirect fallback. Native macOS builds require a compiler fix. Do not advertise working macOS yet.
