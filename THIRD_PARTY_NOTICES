@@ -15,8 +15,10 @@ https://github.com/zlib-ng/zlib-ng/tree/2.3.3
 
 The advanced ZIP and 7z adapter uses 7-Zip 26.06 by Igor Pavlov through a
 replaceable shared library. Linux uses the upstream Format7zF build (7z.so).
-Windows includes the full 7z.dll from the official x64 distribution.
-See the included 7-Zip license files for GNU LGPL and the unRAR terms.
+The original v0.3.0 Windows portable release uses the full upstream 7z.dll.
+The Windows Setup source workflow builds Format7zF with DISABLE_RAR=1.
+That workflow uses libarchive for RAR reading. See the 7-Zip license notices
+bundled with each distribution.
 https://www.7-zip.org/
 https://github.com/ip7z/7zip/tree/26.06
 

@@ -47,6 +47,8 @@ $sha256 = 'cebc0cfd4953086acbfc2eb6db1b8d82f7ae56af513156d609cc8a3be5d866d8'
 
 Run the lifecycle test with a clean Windows account. It uses a temporary install path with spaces and Vietnamese characters, checks the installed files against the ZIP, opens and closes the native GUI, and runs the CLI and hidden GUI smoke tests. It then reinstalls and verifies that uninstall removes the registered application, shortcut and installer-owned files while retaining a user-owned file.
 
+The [Windows x64 Setup workflow](../.github/workflows/windows-setup.yml) builds this installer from source using GitHub-hosted runners. Signed publishing uses the [SignPath configuration and enrollment process](SIGNPATH.md).
+
 ## macOS: compiler blocker
 
 The C++ bridge is portable C++17. Intended target build logic is included in tools/build.sh. Compiler 0.2.13 rejects custom dylib direct calls on macOS x64 and ARM64 and rejects tested indirect fallback. Native macOS builds require a compiler fix. Do not advertise working macOS yet.
