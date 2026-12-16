@@ -17,6 +17,8 @@ This draft records the details for the [SignPath Foundation application](https:/
 
 The initial signed installer will be rebuilt in CI from the v0.3.0 application source. The workflow uses checksummed tool and dependency packages and compiles the Tigr CLI, DaoMaiUI GUI, native bridge, libarchive and 7-Zip library. The bundled 7-Zip build uses `DISABLE_RAR=1` to exclude its unRAR-restricted codec sources. TigrZip continues to read RAR through libarchive. The official 7-Zip CLI is used as a test reference outside the installer payload. [7-Zip source and license](https://github.com/ip7z/7zip/tree/26.06/DOC)
 
+The first hosted build passed the archive and UTF-8 path tests, the GUI click tests, and the per-user install, launch, reinstall and uninstall tests. The installer was unsigned at this stage. [GitHub Actions build and test logs](https://github.com/conkiubebong/TigrZip/actions/runs/49837790295)
+
 The intended publisher certificate is **SignPath Foundation**. Before submission, the repository owner should confirm the maintainer as author, reviewer and release approver, or name the team members who will fill those roles. Confirm that they use MFA on GitHub and SignPath. TigrZip's archive operations are local and have no telemetry. Setup writes the selected application directory, the current user's Start menu shortcut and the current user's uninstall registration. [SignPath Foundation terms](https://signpath.org/terms)
 
 ## Configure the approved project
