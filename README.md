@@ -1,8 +1,8 @@
-# TigrZip 0.2.0 — Native Tigr edition
+# TigrZip 0.3.0
 
 ![TigrZip](assets/branding/TigrZip-banner.png)
 
-The CLI, TZIP header, archive policy, codec selection, and Windows GUI are written in Tigr and built with DaoMai 0.2.13. The C++ adapter uses libarchive, Zstandard, and the upstream libzpaq. The compact DaoMaiUI window opens, lists, verifies, creates, and extracts archives. Running TigrZip requires no Python runtime.
+TigrZip is a native archive tool with a compact red-and-white DaoMaiUI window for Windows and a CLI for Windows and Linux. Both use the same Tigr archive core and native libraries. Python is used for release tests and benchmarks.
 
 Original application code: MIT OR Apache-2.0. Dependencies retain their own licenses.
 
@@ -26,13 +26,21 @@ See the [release downloads](https://github.com/conkiubebong/TigrZip/releases) an
 | zstd | Streaming Zstandard |
 | zpaq | Genuine libzpaq 7.15, level 1–5 |
 | tc1 | Tigr chooses smallest of STORE, Zstd; at level 7+ includes ZPAQ 5 |
-| ZIP / 7z / TAR / TAR.GZ | Native libarchive writer |
+| ZIP / 7z | libarchive for small plain archives, 7-Zip 26.06 for encryption, editing and multithreading |
+| TAR / TAR.GZ | Native libarchive writer |
 
     tigrzip add archive.tzip --codec tc1 --level 9 folder1 file2
-    tigrzip add archive.7z folder1
+    tigrzip add archive.7z --password-file key.txt --encrypt-names --split 100M folder1
+    tigrzip test archive.7z.001 --password-file key.txt
+    tigrzip cat archive.zip path/to/notes.txt
+    tigrzip update archive.zip new-file.txt
+    tigrzip replace archive.zip path/to/notes.txt revised.txt
+    tigrzip delete archive.zip path/to/old-file.txt
     tigrzip extract archive.rar -o extracted
 
-TZIP v2 is a 64-byte header plus compressed solid TAR stream, not the standalone journaling ZPAQ archive format. Incompatible with the previous Python TZIP v1 prototype. No append/update/delete, passwords, encryption or split volumes. TC1 is adaptive selection, not a novel entropy coder. No universal RAR5 ratio claim.
+ZIP and 7z support AES‑256 passwords, numbered volumes, and automatically selected thread counts. Open the `.001` volume with the other parts in the same folder. Single-volume ZIP and 7z support adding, replacing and deleting entries in place. The Windows preview can read and edit UTF‑8 text up to 256 KiB inside those archives. The CLI streams an entry with `cat`.
+
+TZIP v2 uses a 64-byte header and a compressed solid TAR stream. It requires archives in the v2 format. TAR and TAR.GZ support creation and extraction, and RAR support is read-only.
 
 ## Build
 
@@ -53,10 +61,10 @@ Read [build guide](docs/BUILD.md), [format](docs/FORMAT.md), [verification](docs
 - main.tg: CLI entry point
 - app/gui.tg: DaoMaiUI application logic and interaction loop
 - core/ffi.tg.in: native archive API declarations
-- native_logic/bridge.cpp: file and libarchive/libzpaq/Zstd adapter
+- native_logic/: file adapter, libarchive/libzpaq/Zstd integration and the 7-Zip SDK adapter
 - vendor/zpaq/: genuine upstream source and notices
 - assets/: PNG/ICO/ICNS original brand identity
-- tests/: shell smoke test and independent RAR fixtures
+- tests/: format smoke tests, 7-Zip interoperability, hidden GUI input, and RAR fixtures
 - tools/benchmarks/: reproducible compression benchmarks
 - tools/: target-native builds and runner
 - dist/: generated build output, ignored by Git

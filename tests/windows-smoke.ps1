@@ -37,7 +37,9 @@ Push-Location $tmp.FullName
 try {
     New-Item -ItemType Directory -Path "source/sub","source/empty" -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $tmp.FullName "source/sub/tiếng Việt.txt"), "UTF-8 path and content")
-    [IO.File]::WriteAllBytes((Join-Path $tmp.FullName "source/bytes.bin"), [byte[]](0..255))
+    $bytes = [byte[]]::new(16384)
+    [Random]::new(29017).NextBytes($bytes)
+    [IO.File]::WriteAllBytes((Join-Path $tmp.FullName "source/bytes.bin"), $bytes)
     New-Item -ItemType File -Path "source/empty.txt" | Out-Null
     Invoke-Archive @("--version")
     foreach ($codec in @("store", "zstd", "zpaq", "tc1")) {

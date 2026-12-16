@@ -16,6 +16,11 @@ GEN="$ROOT/build/$TARGET/tigr"
 mkdir -p "$OUT" "$GEN"
 # Keep accepting the historical CLI-only flag. All Unix builds are CLI-only.
 if [ "${1:-}" = --cli-only ]; then shift; fi
+if [ "$TARGET" = linux-x64 ]; then
+    SEVENZIP_SOURCE=${TIGRZIP_7ZIP_SOURCE:-"$ROOT/build/$TARGET/7zip"}
+    sh "$ROOT/tools/build-7zip.sh" "$SEVENZIP_SOURCE" "$OUT"
+    set -- "-DTIGRZIP_7ZIP_SOURCE=$SEVENZIP_SOURCE" "$@"
+fi
 cmake -S "$ROOT" -B "$ROOT/build/$TARGET/native" -DCMAKE_BUILD_TYPE=Release -DTIGRZIP_OUTPUT_DIR="$OUT" ${CMAKE_EXTRA_ARGS:-} "$@"
 cmake --build "$ROOT/build/$TARGET/native" --config Release --parallel
 cp main.tg core/core.tg "$GEN/"

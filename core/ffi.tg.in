@@ -9,6 +9,10 @@ def tz_result() -> int:
     pass
 
 @extern("C", dll="@LIB@")
+def tz_print_error(message: list[u8]) -> None:
+    pass
+
+@extern("C", dll="@LIB@")
 def tz_temp() -> i32:
     pass
 
@@ -30,6 +34,22 @@ def tz_standard_create(p: list[u8], format: i32, sources: list[u8]) -> i32:
 
 @extern("C", dll="@LIB@")
 def tz_archive_op(p: list[u8], mode: i32, dest: list[u8]) -> i32:
+    pass
+
+@extern("C", dll="@LIB@")
+def tz_seven_op(source: list[u8], mode: i32, value: list[u8], password: list[u8], threads: i32) -> i32:
+    pass
+
+@extern("C", dll="@LIB@")
+def tz_seven_create(output: list[u8], sources: list[u8], password: list[u8], hide_names: i32, level: i32, threads: i32, volume: int) -> i32:
+    pass
+
+@extern("C", dll="@LIB@")
+def tz_seven_edit(archive: list[u8], mode: i32, paths: list[u8], replacement: list[u8], password: list[u8], level: i32, threads: i32) -> i32:
+    pass
+
+@extern("C", dll="@LIB@")
+def tz_read_secret(name: list[u8]) -> int:
     pass
 
 @extern("C", dll="@LIB@")

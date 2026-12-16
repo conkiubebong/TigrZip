@@ -1,6 +1,6 @@
 # Build guide
 
-Requires official DaoMai v0.2.13 with rt/ beside the compiler, a C++17 compiler, CMake >=3.18, and libarchive and Zstd development libraries. The vendored libzpaq source is compiled with NOJIT for portability. Python 3 is used by the optional Ouch benchmark.
+Requires official DaoMai v0.2.13 with `rt/` beside the compiler, Git, a C++17 compiler, CMake 3.18 or later, and the libarchive and Zstd development libraries. The Linux build compiles the pinned 7-Zip 26.06 companion. The release packagers use Python 3 to run the compatibility tests.
 
 ## Linux x64
 
@@ -8,6 +8,7 @@ Requires official DaoMai v0.2.13 with rt/ beside the compiler, a C++17 compiler,
     export DAOMAI=/absolute/path/to/daomai
     tools/build.sh
     tests/smoke.sh
+    python3 tests/advanced.py dist/linux-x64/run.sh
 
 Set TIGR_HOME to the portable compiler folder if rt/ lookup fails. The Linux script builds the CLI; the DaoMaiUI Win32 GUI is built on Windows with `tools/build.ps1`.
 
@@ -23,11 +24,12 @@ For the GUI, install the modules from the repository root. The tested versions a
     daomai install tigr_dialog
     daomai install tigr_win32
 
-Run in PowerShell:
+Use the full `7z.dll` from the [7-Zip 26.06 x64 release](https://github.com/ip7z/7zip/releases/tag/26.06). The script looks in the standard Program Files installation by default. Supply `-SevenZipDll` for another location.
 
-    .\tools\build.ps1 -DaoMai "C:\Tigr\daomai.exe" -TigrHome "C:\Tigr" -VcpkgToolchain "C:\vcpkg\scripts\buildsystems\vcpkg.cmake"
+    .\tools\build.ps1 -DaoMai "C:\Tigr\daomai.exe" -TigrHome "C:\Tigr" -VcpkgToolchain "C:\vcpkg\scripts\buildsystems\vcpkg.cmake" -SevenZipDll "C:\Program Files\7-Zip\7z.dll"
     .\dist\windows-x64\tigrzip.exe --version
     .\tests\windows-smoke.ps1 -Gui .\dist\windows-x64\tigrzip-gui.exe
+    python tests/advanced.py dist/windows-x64/tigrzip.exe
 
 Put libarchive, Zstd and their transitive DLLs beside tigrzip_backend.dll or on PATH. The optional GUI test sends synthetic pointer moves and clicks through the same DaoMaiUI frame used by the Win32 window. It runs without opening a window. Pass `-Snapshot path.ppm` to retain the rendered archive view.
 
@@ -54,4 +56,4 @@ Install development packages for the archive formats before building
 The same dependency script accepts `windows` and forwards additional options
 to libarchive's CMake configure step. Pass your Windows toolchain and library
 prefix for Zlib, Zstd, XZ, BZip2, and any optional libarchive dependencies.
-Package the resulting patched archive DLL alongside the TigrZip backend.
+Package the resulting patched archive DLL alongside the TigrZip backend and the 7-Zip companion. The release packagers run the old-format smoke tests and the ZIP/7z feature suite after extracting the package into a clean directory. To check interoperability, pass the path of the official CLI as the final argument to `tools/package-linux.sh` or through `-SevenZipReference` to `tools/package-windows.ps1`.

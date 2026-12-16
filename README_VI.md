@@ -1,6 +1,6 @@
-# TigrZip 0.2.0
+# TigrZip 0.3.0
 
-TigrZip viết CLI, GUI và xử lý định dạng TZIP bằng Tigr. Native bridge C++ sử dụng libarchive, Zstandard và libzpaq. Python chỉ dùng để chạy benchmark.
+TigrZip viết CLI, GUI và xử lý TZIP bằng Tigr. Phần native dùng libarchive, Zstandard, libzpaq và thư viện 7‑Zip 26.06. Python chỉ dùng cho kiểm thử và benchmark.
 
 ## Cài và sử dụng
 
@@ -11,7 +11,14 @@ Giải nén gói phù hợp vào một thư mục. Giữ các thư viện đi k�
     ./run.sh test data.tzip
     ./run.sh extract data.tzip -o output
 
-Giao diện có thanh thao tác mở, tạo, giải nén và kiểm tra archive. Hộp thoại tạo nhận nhiều file và thư mục, đồng thời cho chọn định dạng trước khi lưu.
+Giao diện giữ thanh thao tác gọn. Hộp thoại tạo ZIP hoặc 7z cho đặt mật khẩu, cỡ tập và số luồng. Chọn một tệp rồi bấm **Preview** để đọc hoặc sửa văn bản UTF‑8 đến 256 KiB. **Edit archive** cho thêm, thay thế và xóa mục trong ZIP hoặc 7z một tập.
+
+    ./run.sh add backup.7z --password-file key.txt --encrypt-names --split 100M ./folder
+    ./run.sh extract backup.7z.001 --password-file key.txt -o restored
+    ./run.sh cat notes.zip notes.txt
+    ./run.sh update notes.zip new.txt
+    ./run.sh replace notes.zip notes.txt revised.txt
+    ./run.sh delete notes.zip old.txt
 
 ## Định dạng
 
@@ -19,6 +26,6 @@ Giao diện có thanh thao tác mở, tạo, giải nén và kiểm tra archive.
 - ZIP, 7z, TAR và TAR.GZ/TGZ có thể tạo, xem nội dung, kiểm tra và giải nén.
 - Đã kiểm tra đọc và giải nén RAR4 STORE và RAR5 nén bằng fixture. RAR có link hoặc mục đặc biệt bị từ chối.
 
-Đích giải nén phải là thư mục mới. Phiên bản này chưa hỗ trợ mật khẩu, chia tập hoặc chỉnh sửa archive đã tạo. TZIP v2 chỉ đọc archive đúng phiên bản định dạng. Gói Linux x64 có CLI, còn Windows x64 có CLI và GUI. Bản macOS đang vướng FFI của DaoMai 0.2.13.
+ZIP và 7z hỗ trợ AES‑256. 7z có tùy chọn mã hóa tên tệp và hỗ trợ mật khẩu Unicode. ZIP mã hóa dùng mật khẩu ASCII in được. Khi mở archive nhiều tập, chọn tệp `.001`. Đích giải nén phải là thư mục mới. Gói Linux x64 có CLI, còn Windows x64 có CLI và GUI.
 
 Xem [cách build](docs/BUILD.md), [định dạng TZIP](docs/FORMAT.md) và [kết quả kiểm thử và benchmark](docs/VERIFICATION.md).

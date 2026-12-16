@@ -1,6 +1,35 @@
-# TigrZip 0.2.0 verification
+# TigrZip verification
 
-## Archive and interface checks
+## v0.3.0 archive and interface checks
+
+- The Linux x64 and Windows x64 packages were tested after unpacking. Each passed the regular TZIP, ZIP, 7z, TAR, TAR.GZ/TGZ and RAR fixture checks, including names with Vietnamese characters. The new suite covered AES, hidden 7z names, missing or wrong passwords, numbered volumes, missing volumes, replacement, deletion, and streaming a binary entry larger than 16 MiB. Restored trees were compared by SHA-256.
+- The feature suite exchanged encrypted split archives with the official 7-Zip 26.06 CLI in both directions on Linux and Windows. The Windows CLI also passed the suite with 7-Zip ZS 26.05. The exchange used standard AES, Deflate and LZMA-family formats. [7-Zip 26.06](https://github.com/ip7z/7zip/releases/tag/26.06) · [7-Zip ZS 26.05](https://github.com/mcmilk/7-Zip-zstd/releases/tag/v26.05-v1.5.7-R1)
+- The upstream `IArchive` update and password callbacks informed the adapter. The 7-Zip and 7-Zip ZS command-line implementations provided the reference for volume naming and compression settings. [7-Zip archive API](https://github.com/ip7z/7zip/blob/26.06/CPP/7zip/Archive/IArchive.h) · [7-Zip ZS command-line parser](https://github.com/mcmilk/7-Zip-zstd/blob/v26.05-v1.5.7-R1/CPP/7zip/UI/Common/ArchiveCommandLine.cpp)
+- The Windows hidden-click suite sent pointer and text events through the actual DaoMaiUI widgets. It verified opening and extracting a ZIP, selecting a file and saving edited text, adding and replacing entries, confirming deletion, setting a password and volume size, creating multiple volumes, and unlocking the resulting archive. Fixture paths supplied the results of the native file pickers.
+
+Run the CLI compatibility suite with the tested binary and a local 7-Zip 26.06 executable.
+
+```sh
+python3 tests/advanced.py /path/to/tigrzip-linux-x64/run.sh --reference /path/to/7zz
+```
+
+## v0.3.0 thread benchmark
+
+The benchmark compares one and four threads on Debian 13 in WSL2, on an Intel Xeon E5-2686 v4. It uses eight mixed-content files totaling 64 MiB, compression level 1, one warmup and five timed repetitions. Both extraction settings read the same archive bytes. Every extraction is checked using SHA-256. Times measure the CLI end to end.
+
+| Format | Median create, 1 → 4 threads | Median extract, 1 → 4 threads |
+|---|---:|---:|
+| ZIP | 1,732 → 548 ms | 137 → 56 ms |
+| 7z | 5,626 → 1,504 ms | 814 → 307 ms |
+
+```sh
+taskset -c 10,12,14,16 python3 tools/benchmarks/threads.py \
+    /path/to/tigrzip-linux-x64/run.sh --runs 5 --output thread-benchmark-linux-x64.json
+```
+
+See the median times, individual runs and binary hashes in the [v0.3.0 release](https://github.com/conkiubebong/TigrZip/releases/tag/v0.3.0). Automatic mode estimates the workload and available CPUs and memory. ZIP entries and independent 7z blocks can run in parallel. A solid block stays with one decoder instance.
+
+## v0.2.0 archive and interface checks
 
 The release checks extract each distribution before running it. Linux x64 ran on Debian 13 in WSL2. Windows x64 ran on the Windows host, from a path containing spaces and Vietnamese characters. Both binaries were built with [DaoMai 0.2.13](https://github.com/conkiubebong/Tigr/releases/tag/v0.2.13).
 
@@ -10,7 +39,7 @@ The release checks extract each distribution before running it. Linux x64 ran on
 - The Windows GUI test exercised Open, List, Verify, New archive, Save archive, Cancel and Extract files with pointer events sent to the rendered DaoMaiUI controls. The extraction click calls the real archive core, and the PowerShell smoke test hashes its output. The test bypasses the native file pickers by supplying fixture paths.
 - macOS builds remain blocked by compiler support for custom dynamic library calls.
 
-## Ouch 0.8.3 comparison
+## v0.2.0 Ouch 0.8.3 comparison
 
 The benchmark ran the release CLI and the official Linux x64 GNU build of Ouch 0.8.3 on one logical CPU, CPU 10 on an Intel Xeon E5-2686 v4, with both tools using the same temporary filesystem. It used a 17,661,952-byte generated corpus with repetitive text, deterministic binary data, 512 small files, an empty file, and an empty directory. Each format had one warmup and seven timed runs with alternating tool order. The benchmark compared the path tree and contents against SHA-256 hashes after every extraction. The Ouch executable hash is pinned in the script. [Ouch 0.8.3](https://github.com/ouch-org/ouch/releases/tag/0.8.3)
 

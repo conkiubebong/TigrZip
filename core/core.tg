@@ -22,6 +22,10 @@ def last_error() -> str:
 def last_result() -> str:
     return ctext(ffi.tz_result())
 
+def print_error(message: str) -> None:
+    encoded: list[u8] = message.encode_utf8z()
+    ffi.tz_print_error(encoded)
+
 def size_of(p: str) -> int:
     s: list[u8] = p.encode_utf8z()
     return ffi.tz_size(s)
@@ -121,13 +125,62 @@ def archive_format(output: str) -> int:
         return 3
     return -1
 
-def create(output: str, sources: str, codec: str, level: int) -> str:
+def is_seven(source: str) -> bool:
+    name: str = source.lower()
+    return name.endswith(".zip") or name.endswith(".7z")
+
+def is_split(source: str) -> bool:
+    name: str = source.lower()
+    return name.endswith(".zip.001") or name.endswith(".7z.001")
+
+def digits(value: str) -> bool:
+    if value == "":
+        return False
+    for c in value:
+        if c < "0" or c > "9":
+            return False
+    return True
+
+def volume_bytes(size: str) -> int:
+    unit: str = size.lower()
+    if unit.endswith("b"):
+        unit = unit[:len(unit) - 1]
+    if unit.endswith("i"):
+        unit = unit[:len(unit) - 1]
+    scale: int = 1
+    if unit.endswith("k") or unit.endswith("m") or unit.endswith("g"):
+        scale = 1024
+        if unit.endswith("m"):
+            scale = 1048576
+        elif unit.endswith("g"):
+            scale = 1073741824
+        unit = unit[:len(unit) - 1]
+    if len(unit) > 11 or not digits(unit):
+        return -1
+    value: int = int(unit)
+    if value < (1024 + scale - 1) // scale or value > 68719476736 // scale:
+        return -1
+    return value * scale
+
+def create(output: str, sources: str, codec: str, level: int, password: str = "", hide_names: bool = False, volume: int = 0, threads: int = 0) -> str:
     if sources == "":
         return "No input files"
     if level < 1 or level > 9:
         return "Level must be 1..9"
     if codec != "tc1" and codec != "zpaq" and codec != "zstd" and codec != "store":
         return "Unknown codec"
+    if password.find("\0") >= 0 or password.find("\n") >= 0 or password.find("\r") >= 0:
+        return "Invalid password"
+    if is_seven(output):
+        archive_path: list[u8] = output.encode_utf8z()
+        files: list[u8] = sources.encode_utf8z()
+        secret: list[u8] = password.encode_utf8z()
+        hidden: int = 1 if hide_names else 0
+        if ffi.tz_seven_create(archive_path, files, secret, i32(hidden), i32(level), i32(threads), volume) != i32(0):
+            return last_error()
+        return ""
+    if password != "" or hide_names or volume != 0 or threads != 0:
+        return "Passwords, volumes and thread settings require ZIP or 7z"
     if not output.lower().endswith(".tzip"):
         f: int = archive_format(output)
         if f < 0:
@@ -183,13 +236,54 @@ def read_tzip_internal(source: str, mode: int, dest: str, stage: str, header: li
         j += 1
     return run_op(restored, mode, dest)
 
-def read_archive(source: str, mode: int, dest: str) -> str:
+def seven_op(source: str, mode: int, value: str, password: str, threads: int = 0) -> str:
+    s: list[u8] = source.encode_utf8z()
+    v: list[u8] = value.encode_utf8z()
+    secret: list[u8] = password.encode_utf8z()
+    if ffi.tz_seven_op(s, i32(mode), v, secret, i32(threads)) != i32(0):
+        return last_error()
+    if mode == 0:
+        print(last_result())
+    return ""
+
+def edit_archive(source: str, mode: int, entries: str, replacement: str = "", password: str = "", level: int = 6, threads: int = 0) -> str:
+    if not is_seven(source):
+        return "Editing requires a single-volume ZIP or 7z archive"
+    s: list[u8] = source.encode_utf8z()
+    e: list[u8] = entries.encode_utf8z()
+    r: list[u8] = replacement.encode_utf8z()
+    p: list[u8] = password.encode_utf8z()
+    if ffi.tz_seven_edit(s, i32(mode), e, r, p, i32(level), i32(threads)) != i32(0):
+        return last_error()
+    return ""
+
+def read_secret(source: str) -> str:
+    p: list[u8] = source.encode_utf8z()
+    return ctext(ffi.tz_read_secret(p))
+
+def password_needed(message: str) -> bool:
+    low: str = message.lower()
+    return low.find("password") >= 0 or low.find("encrypt") >= 0 or low.find("passphrase") >= 0
+
+def read_archive(source: str, mode: int, dest: str, password: str = "", threads: int = 0) -> str:
+    seven: bool = is_seven(source)
+    if is_split(source) or (seven and (password != "" or threads != 0 or mode >= 3)):
+        return seven_op(source, mode, dest, password, threads)
+    if mode >= 3 or password != "" or threads != 0:
+        return "File preview, passwords and thread settings require ZIP or 7z"
     a: list[u8] = source.encode_utf8z()
     header: list[u8] = bytearray(64)
     if ffi.tz_header(a, header, i32(64)) != i32(0):
         return last_error()
     if not is_tzip(header):
-        return run_op(source, mode, dest)
+        if seven and mode != 0 and size_of(source) >= 8388608:
+            advanced: str = seven_op(source, mode, dest, password, threads)
+            if advanced == "" or password_needed(advanced):
+                return advanced
+        message: str = run_op(source, mode, dest)
+        if seven and password_needed(message):
+            return seven_op(source, mode, dest, password, threads)
+        return message
     if ffi.tz_temp() != i32(0):
         return last_error()
     stage: str = last_result()

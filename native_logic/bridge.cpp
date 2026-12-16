@@ -4,22 +4,39 @@
 #include <archive.h>
 #include <archive_entry.h>
 #include <zstd.h>
+#include "archive_7z.h"
 #include "libzpaq.h"
 #include <algorithm>
 #include <array>
+#include <codecvt>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <limits>
+#include <locale>
 #include <locale.h>
+#include <map>
+#include <numeric>
 #include <random>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 namespace fs=std::filesystem;
 #ifdef _WIN32
 #define TZ_API extern "C" __declspec(dllexport)
@@ -265,14 +282,528 @@ void scan(const fs::path& src,const fs::path* root,int mode){
 }
 void publish_new(const fs::path& tmp,const fs::path& output){CHECK(!fs::exists(output)&&!fs::is_symlink(fs::symlink_status(output)),"Destination already exists");fs::create_hard_link(tmp,output);}
 }
+namespace {
+using seven_zip::Archive;
+using seven_zip::Format;
+using seven_zip::Item;
+using seven_zip::UpdateItem;
+constexpr U threaded_size = 32ULL << 20;
+constexpr unsigned max_parts = 10000;
+
+bool ends(const std::string& text, const std::string& suffix) {
+    return text.size() >= suffix.size() && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+Format seven_format(const fs::path& source) {
+    auto ext = lower(utf(source.extension()));
+    if (ext == ".zip") return Format::zip;
+    CHECK(ext == ".7z", "Use a ZIP or 7z archive");
+    return Format::seven;
+}
+
+unsigned threads_for(int requested, U bytes) {
+    CHECK(requested >= 0 && requested <= 32, "Threads must be 1..32, or auto");
+    if (requested) return static_cast<unsigned>(requested);
+    if (bytes < threaded_size) return 1;
+    unsigned jobs = std::clamp(std::thread::hardware_concurrency(), 1U, 8U);
+    U available = 0;
+#ifdef _WIN32
+    MEMORYSTATUSEX memory{};
+    memory.dwLength = sizeof(memory);
+    if (GlobalMemoryStatusEx(&memory)) available = memory.ullAvailPhys;
+#elif defined(_SC_AVPHYS_PAGES)
+    auto pages = sysconf(_SC_AVPHYS_PAGES);
+    auto page_size = sysconf(_SC_PAGESIZE);
+    if (pages > 0 && page_size > 0) available = U(pages) * U(page_size);
+#endif
+    auto memory_jobs = available ? std::clamp(available / (U(256) << 20), U(1), U(8)) : U(2);
+    return std::min(jobs, static_cast<unsigned>(memory_jobs));
+}
+
+std::vector<std::string> split_lines(const std::string& text) {
+    std::istringstream stream(text);
+    std::vector<std::string> lines;
+    for (std::string line; std::getline(stream, line);) {
+        CHECK(!line.empty(), "Empty path");
+        lines.push_back(std::move(line));
+    }
+    CHECK(!lines.empty(), "Choose at least one path");
+    return lines;
+}
+
+bool under(const fs::path& file, const fs::path& directory) {
+    auto part = file.begin();
+    for (const auto& head : directory) {
+        if (part == file.end()) return false;
+#ifdef _WIN32
+        if (lower(utf(*part)) != lower(utf(head))) return false;
+#else
+        if (*part != head) return false;
+#endif
+        ++part;
+    }
+    return true;
+}
+
+void gather(const fs::path& source, const std::string& name, std::vector<UpdateItem>& items, U& total) {
+    safe(name);
+    const auto status = fs::symlink_status(source);
+    bool directory = fs::is_directory(status);
+    CHECK(directory || fs::is_regular_file(status), "Input must be a regular file or directory");
+    U size = directory ? 0 : fs::file_size(source);
+    CHECK(items.size() < 100000 && size <= LIMIT - total, "Archive input limit exceeded");
+    items.push_back({{name, size, directory}, seven_zip::new_item, source});
+    total += size;
+    if (directory) {
+        std::vector<fs::path> children;
+        for (const auto& child : fs::directory_iterator(source)) children.push_back(child.path());
+        std::sort(children.begin(), children.end());
+        for (const auto& child : children) gather(child, name + "/" + utf(child.filename()), items, total);
+    }
+}
+
+std::vector<UpdateItem> gather_sources(const std::string& sources, const fs::path& archive, U& total) {
+    std::vector<UpdateItem> items;
+    auto target = fs::weakly_canonical(archive);
+    for (const auto& line : split_lines(sources)) {
+        auto source = fs::absolute(fs::u8path(line)).lexically_normal();
+        if (!source.has_filename() && source.has_relative_path()) source = source.parent_path();
+        auto canonical = fs::weakly_canonical(source);
+        CHECK(!under(target, canonical), "Archive output lies inside its input");
+        gather(source, utf(source.filename()), items, total);
+    }
+    return items;
+}
+
+struct NameIndex {
+    std::map<std::string, uint32_t> names;
+    std::set<std::string> files;
+    U total = 0;
+
+    void insert(const Item& item, uint32_t index) {
+        safe(item.name);
+        CHECK(!item.special, "Archive links and special files are unsupported");
+        CHECK(item.size <= LIMIT - total, "Archive exceeds size limit");
+        total += item.size;
+        auto key = lower(item.name);
+        CHECK(names.emplace(key, index).second, "Duplicate or conflicting archive names");
+        if (!item.directory) files.insert(std::move(key));
+    }
+    void finish() const {
+        for (const auto& entry : names) {
+            const auto& key = entry.first;
+            for (size_t pos = key.find('/'); pos != std::string::npos; pos = key.find('/', pos + 1))
+                CHECK(!files.count(key.substr(0, pos)), "Archive file used as a directory");
+        }
+    }
+};
+
+NameIndex checked_items(std::vector<Item>& items) {
+    NameIndex index;
+    for (uint32_t i = 0; i < items.size(); ++i) {
+        auto& item = items[i];
+        // 7-Zip's archives use both separators. Normalize before the same
+        // component validation used by the existing extractor.
+        std::replace(item.name.begin(), item.name.end(), '\\', '/');
+        if (item.directory && ends(item.name, "/")) item.name.pop_back();
+        index.insert(item, i);
+    }
+    index.finish();
+    return index;
+}
+
+void validate_updates(const std::vector<UpdateItem>& items) {
+    CHECK(items.size() <= 100000, "Too many archive entries");
+    NameIndex index;
+    for (uint32_t i = 0; i < items.size(); ++i) index.insert(items[i].entry, i);
+    index.finish();
+}
+
+std::string part_suffix(unsigned i) {
+    auto n = std::to_string(i);
+    return "." + std::string(n.size() < 3 ? 3 - n.size() : 0, '0') + n;
+}
+
+fs::path part_path(fs::path base, unsigned i) {
+    base += part_suffix(i);
+    return base;
+}
+
+std::map<unsigned, fs::path> find_parts(const fs::path& base) {
+    std::map<unsigned, fs::path> parts;
+    auto prefix = lower(utf(base.filename())) + ".";
+    for (const auto& entry : fs::directory_iterator(base.parent_path())) {
+        auto name = lower(utf(entry.path().filename()));
+        if (name.compare(0, prefix.size(), prefix) != 0) continue;
+        auto suffix = name.substr(prefix.size());
+        if (suffix.size() < 3 || suffix.size() > 5 ||
+            suffix.find_first_not_of("0123456789") != std::string::npos) continue;
+        auto index = static_cast<unsigned>(std::stoul(suffix));
+        if (index == 0 || index > max_parts || suffix != part_suffix(index).substr(1)) continue;
+        CHECK(parts.emplace(index, entry.path()).second, "Conflicting archive volumes");
+    }
+    return parts;
+}
+
+void split_publish(const fs::path& source, const fs::path& base, U volume, const fs::path& stage) {
+    auto size = fs::file_size(source);
+    U count = (size + volume - 1) / volume;
+    CHECK(count && count <= max_parts, "Too many volumes for this split size");
+    CHECK(find_parts(base).empty(), "An archive volume already exists");
+    auto input = infile(source);
+    std::vector<char> buffer(BUFFER);
+    for (unsigned i = 1; i <= count; ++i) {
+        auto output = outfile(stage / std::to_string(i));
+        for (U left = std::min(volume, size); left > 0;) {
+            auto chunk = static_cast<std::streamsize>(std::min<U>(left, buffer.size()));
+            input.read(buffer.data(), chunk);
+            CHECK(input.gcount() == chunk, "Could not read archive volume data");
+            write_bytes(output, buffer.data(), static_cast<size_t>(chunk));
+            left -= static_cast<U>(chunk);
+            size -= static_cast<U>(chunk);
+        }
+        close(output);
+    }
+    unsigned next = 1;
+    try {
+        // Publish .001 last so readers never discover a half-published set.
+        for (next = 2; next <= count; ++next)
+            publish_new(stage / std::to_string(next), part_path(base, next));
+        publish_new(stage / "1", part_path(base, 1));
+    } catch (...) {
+        while (next > 2) {
+            --next;
+            std::error_code ec;
+            auto published = part_path(base, next);
+            if (fs::equivalent(published, stage / std::to_string(next), ec))
+                fs::remove(published, ec);
+        }
+        throw;
+    }
+}
+
+void join_parts(const fs::path& base, const fs::path& joined) {
+    auto parts = find_parts(base);
+    CHECK(parts.count(1), "Open volume .001 with the other parts in the same folder");
+    CHECK(parts.size() == parts.rbegin()->first, "An archive volume is missing");
+    auto chunk = fs::file_size(parts.begin()->second);
+    U total = 0;
+    auto combined = outfile(joined);
+    for (const auto& part : parts) {
+        const auto& file = part.second;
+        CHECK(fs::is_regular_file(fs::symlink_status(file)), "Invalid archive volume");
+        auto size = fs::file_size(file);
+        CHECK(size > 0 && size <= chunk && (part.first == parts.size() || size == chunk) &&
+              size <= LIMIT * 2 - total, "An archive volume has an invalid size");
+        auto input = infile(file);
+        copy(input, combined, size);
+        total += size;
+    }
+    close(combined);
+}
+
+struct SevenSource {
+    fs::path source;
+    Format format;
+    std::unique_ptr<Temp> temp;
+
+    explicit SevenSource(const fs::path& file) : source(fs::absolute(file)) {
+        auto ext = lower(utf(source.extension()));
+        if (ext == ".001") {
+            auto base = source;
+            base.replace_extension();
+            format = seven_format(base);
+            temp = std::make_unique<Temp>(fs::temp_directory_path());
+            source = temp->p / "joined";
+            join_parts(base, source);
+        } else {
+            format = seven_format(source);
+            CHECK(fs::is_regular_file(fs::symlink_status(source)), "Archive must be a regular file");
+        }
+    }
+};
+
+std::vector<uint32_t> all_indices(size_t count) {
+    std::vector<uint32_t> indices(count);
+    std::iota(indices.begin(), indices.end(), 0U);
+    return indices;
+}
+
+std::vector<std::vector<uint32_t>> plan_decode(Format format, const std::vector<Item>& items, unsigned threads) {
+    std::map<uint32_t, std::pair<U, std::vector<uint32_t>>> blocks;
+    for (uint32_t i = 0; i < items.size(); ++i) {
+        const auto& entry = items[i];
+        if (entry.directory) continue;
+        auto& block = blocks[format == Format::zip ? i : entry.block];
+        block.first += entry.size;
+        block.second.push_back(i);
+    }
+    std::vector<std::pair<U, std::vector<uint32_t>>> groups;
+    for (auto& block : blocks) groups.push_back(std::move(block.second));
+    std::sort(groups.begin(), groups.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<std::vector<uint32_t>> plan(std::min<size_t>(threads, groups.size()));
+    std::vector<U> loads(plan.size());
+    for (auto& group : groups) {
+        auto worker = static_cast<size_t>(std::min_element(loads.begin(), loads.end()) - loads.begin());
+        // Keep zero-length items on an existing worker without opening copies.
+        loads[worker] += std::max<U>(group.first, 1);
+        plan[worker].insert(plan[worker].end(), group.second.begin(), group.second.end());
+    }
+    for (auto& batch : plan) std::sort(batch.begin(), batch.end());
+    return plan;
+}
+
+void advanced_decode(const SevenSource& source, Archive& reader, const std::string& password,
+                     const std::vector<Item>& items, const std::vector<fs::path>* paths, unsigned threads) {
+    if (threads <= 1) {
+        reader.extract(all_indices(items.size()), paths);
+        return;
+    }
+    auto plan = plan_decode(source.format, items, threads);
+    if (plan.size() <= 1) {
+        Archive decoder(source.format, source.source, password, threads);
+        decoder.extract(all_indices(items.size()), paths);
+        return;
+    }
+    std::vector<std::future<void>> jobs;
+    for (const auto& batch : plan) {
+        jobs.push_back(std::async(std::launch::async, [&, indices = batch] {
+            Archive local(source.format, source.source, password, 1);
+            local.extract(indices, paths);
+        }));
+    }
+    for (auto& job : jobs) job.get();
+}
+
+void stage_extract_publish(Temp& stage, const fs::path& target) {
+    auto restored = stage.p / "files";
+    CHECK(fs::create_directory(target), "Extraction destination exists");
+    try {
+        for (const auto& file : fs::directory_iterator(restored))
+            fs::rename(file.path(), target / file.path().filename());
+    } catch (...) {
+        fs::remove_all(target);
+        throw;
+    }
+}
+
+void operate_seven(const fs::path& input, int mode, const std::string& value,
+                   const std::string& password, int requested) {
+    SevenSource source(input);
+    Archive archive(source.format, source.source, password, requested ? threads_for(requested, 0) : 1);
+    auto items = archive.items();
+    auto index = checked_items(items);
+    result.clear();
+    if (mode == 0) {
+        for (const auto& item : items) {
+            result += (item.directory ? "DIR " : "FILE ") + std::to_string(item.size) + "  " + item.name + "\n";
+            CHECK(result.size() < 16 * 1024 * 1024, "Listing exceeds display limit");
+        }
+        return;
+    }
+    auto threads = threads_for(requested, index.total);
+    if (mode == 1) {
+        advanced_decode(source, archive, password, items, nullptr, threads);
+        return;
+    }
+    if (mode == 3 || mode == 4) {
+        safe(value);
+        auto selected = index.names.find(lower(value));
+        CHECK(selected != index.names.end(), "Archive entry not found");
+        if (mode == 3) {
+            result = archive.read(selected->second, 256ULL << 10);
+            CHECK(result.find('\0') == std::string::npos, "Preview is available for text files");
+            try { std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>>{}.from_bytes(result); }
+            catch (const std::range_error&) { throw Error("Preview requires UTF-8 text"); }
+        } else {
+#ifdef _WIN32
+            CHECK(_setmode(_fileno(stdout), _O_BINARY) != -1, "Cannot configure binary stdout");
+#endif
+            archive.stream(selected->second, stdout);
+        }
+        return;
+    }
+    CHECK(mode == 2, "Unknown archive operation");
+    auto target = fs::absolute(path(value.c_str()));
+    CHECK(!fs::exists(fs::symlink_status(target)), "Extraction destination exists");
+    Temp stage(target.parent_path());
+    auto restored = stage.p / "files";
+    fs::create_directory(restored);
+    std::vector<fs::path> outputs;
+    outputs.reserve(items.size());
+    for (const auto& item : items) {
+        outputs.push_back(restored / safe(item.name));
+        const auto& output = outputs.back();
+        fs::create_directories(item.directory ? output : output.parent_path());
+    }
+    advanced_decode(source, archive, password, items, &outputs, threads);
+    stage_extract_publish(stage, target);
+}
+
+void replace_archive(const fs::path& temp, const fs::path& archive) {
+#ifdef _WIN32
+    CHECK(MoveFileExW(temp.c_str(), archive.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH),
+          "Cannot replace the open archive");
+#else
+    fs::rename(temp, archive);
+#endif
+}
+
+struct EditLock {
+    fs::path lock;
+    explicit EditLock(const fs::path& archive) : lock(archive) {
+        lock += ".tigrzip-lock";
+        CHECK(fs::create_directory(lock), "Another TigrZip edit is in progress");
+    }
+    ~EditLock() { std::error_code ec; fs::remove(lock, ec); }
+};
+
+void edit_seven(const fs::path& input, int mode, const std::string& paths, const std::string& replacement,
+                const std::string& password, unsigned level, int requested) {
+    auto target = fs::absolute(input).lexically_normal();
+    auto format = seven_format(target);
+    CHECK(fs::is_regular_file(fs::symlink_status(target)), "Archive must be a regular file");
+    EditLock lock(target);
+    auto initial_time = fs::last_write_time(target);
+    auto initial_size = fs::file_size(target);
+    Temp stage(target.parent_path());
+    auto output = stage.p / "updated";
+    {
+        Archive archive(format, target, password, 1);
+        auto items = archive.items();
+        auto index = checked_items(items);
+        bool encrypt = archive.encrypted_headers() || std::any_of(items.begin(), items.end(), [](const auto& item) { return item.encrypted; });
+        if (encrypt) {
+            CHECK(!password.empty(), "Password required");
+            archive.extract(all_indices(items.size()), nullptr);
+        }
+        std::vector<UpdateItem> updates;
+        updates.reserve(items.size());
+        for (uint32_t i = 0; i < items.size(); ++i) updates.push_back({items[i], i, {}});
+        U added = 0;
+        if (mode == 0) {
+            auto inputs = gather_sources(paths, target, added);
+            validate_updates(inputs);
+            for (auto& item : inputs) {
+                auto old = index.names.find(lower(item.entry.name));
+                if (old == index.names.end()) {
+                    updates.push_back(std::move(item));
+                } else {
+                    auto& previous = updates[old->second];
+                    CHECK(previous.entry.directory == item.entry.directory, "Cannot replace a file with a folder or vice versa");
+                    if (!previous.entry.directory) {
+                        item.original = previous.original;
+                        item.entry.name = previous.entry.name;
+                        previous = std::move(item);
+                    }
+                }
+            }
+        } else if (mode == 1) {
+            std::set<std::string> removed;
+            for (const auto& name : split_lines(paths)) {
+                safe(name);
+                auto key = lower(name);
+                CHECK(index.names.count(key), "Archive entry not found");
+                removed.insert(std::move(key));
+            }
+            updates.erase(std::remove_if(updates.begin(), updates.end(), [&](const auto& item) {
+                auto name = lower(item.entry.name);
+                if (removed.count(name)) return true;
+                for (auto pos = name.find('/'); pos != std::string::npos; pos = name.find('/', pos + 1))
+                    if (removed.count(name.substr(0, pos))) return true;
+                return false;
+            }), updates.end());
+        } else {
+            CHECK(mode == 2 || mode == 3, "Unknown archive edit");
+            safe(paths);
+            auto selected = index.names.find(lower(paths));
+            CHECK(selected != index.names.end() && !items[selected->second].directory, "Choose an existing file to replace");
+            auto& item = updates[selected->second];
+            if (mode == 3) {
+                CHECK(replacement.size() <= (256ULL << 10), "Edited text exceeds the preview size limit");
+                item.memory = replacement;
+                item.entry.size = replacement.size();
+            } else {
+                auto source = fs::absolute(path(replacement.c_str()));
+                CHECK(!fs::equivalent(source, target), "The replacement is the archive itself");
+                CHECK(fs::is_regular_file(fs::symlink_status(source)), "Replacement must be a regular file");
+                item.source = source;
+                item.entry.size = fs::file_size(source);
+            }
+            added = item.entry.size;
+        }
+        validate_updates(updates);
+        archive.update(output, updates, encrypt, level, threads_for(requested, std::max(index.total, added)));
+        Archive verified(format, output, password, 1);
+        auto written = verified.items();
+        checked_items(written);
+        verified.extract(all_indices(written.size()), nullptr);
+    }
+    CHECK(fs::file_size(target) == initial_size && fs::last_write_time(target) == initial_time,
+          "Archive changed during the update");
+    replace_archive(output, target);
+}
+}
+
 TZ_API const char* tz_error(){return error.c_str();}
 TZ_API const char* tz_result(){return result.c_str();}
+TZ_API void tz_print_error(const char* message) {
+    std::fprintf(stderr, "TigrZip error: %s\n", message);
+}
 TZ_API int tz_temp(){return guard([]{result=utf(scratch(fs::temp_directory_path()));});}
 TZ_API int tz_cleanup(const char* p){return guard([&]{auto d=path(p);CHECK(d.filename().u8string().rfind("tigrzip-stage-",0)==0&&fs::weakly_canonical(d.parent_path())==fs::weakly_canonical(fs::temp_directory_path()),"Invalid stage");fs::remove_all(d);});}
 TZ_API int64_t tz_size(const char* p){try{auto n=fs::file_size(path(p));if(n>LIMIT*2)return -1;return int64_t(n);}catch(...){return -1;}}
 TZ_API int tz_pack(const char* p,int format,const char* list,const char* excluded){return guard([&]{pack(path(p),format,list,excluded?excluded:"");});}
 TZ_API int tz_standard_create(const char* p,int format,const char* list){return guard([&]{auto o=fs::absolute(path(p));CHECK(!fs::exists(o),"Destination already exists");Temp t(o.parent_path());pack(t.p/"data",format,list,utf(o));publish_new(t.p/"data",o);});}
 TZ_API int tz_archive_op(const char* p,int mode,const char* dest){return guard([&]{if(mode==0||mode==1)scan(path(p),nullptr,mode);else{CHECK(mode==2,"Unknown operation");auto o=fs::absolute(path(dest));CHECK(!fs::exists(o),"Extraction destination exists");Temp t(o.parent_path());auto root=t.p/"files";fs::create_directory(root);scan(path(p),&root,2);CHECK(fs::create_directory(o),"Destination exists");try{for(auto& e:fs::directory_iterator(root))fs::rename(e.path(),o/e.path().filename());}catch(...){fs::remove_all(o);throw;}}});}
+TZ_API int tz_seven_op(const char* source, int mode, const char* value, const char* password, int threads) {
+    return guard([&] { operate_seven(path(source), mode, value, password, threads); });
+}
+TZ_API int tz_seven_create(const char* output, const char* sources, const char* password,
+                           int hide_names, int level, int threads, int64_t volume) {
+    return guard([&] {
+        auto target = fs::absolute(path(output));
+        auto type = seven_format(target);
+        CHECK(!fs::exists(fs::symlink_status(target)), "Destination already exists");
+        CHECK(volume == 0 || (volume >= 1024 && U(volume) <= LIMIT), "Volume size must be 1 KiB..64 GiB");
+        CHECK(!hide_names || (type == Format::seven && *password), "Encrypted names require a 7z password");
+        U total = 0;
+        auto items = gather_sources(sources, target, total);
+        validate_updates(items);
+        Temp stage(target.parent_path());
+        auto data = stage.p / "archive";
+        // Keep the low-overhead legacy writers for small, plain archives.
+        if (!*password && !threads && !volume && total < threaded_size) {
+            pack(data, type == Format::zip ? 1 : 2, sources, utf(target));
+        } else {
+            seven_zip::create(type, data, items, password, hide_names != 0, level, threads_for(threads, total));
+        }
+        if (volume) split_publish(data, target, U(volume), stage.p);
+        else publish_new(data, target);
+    });
+}
+TZ_API int tz_seven_edit(const char* archive, int mode, const char* paths, const char* replacement,
+                         const char* password, int level, int threads) {
+    return guard([&] { edit_seven(path(archive), mode, paths, replacement, password, level, threads); });
+}
+TZ_API const char* tz_read_secret(const char* name) {
+    auto ok = guard([&] {
+        auto p = path(name);
+        CHECK(fs::is_regular_file(fs::status(p)) && fs::file_size(p) <= 4096, "Cannot read password file");
+        auto stream = infile(p);
+        std::string value(4097, '\0');
+        stream.read(value.data(), value.size());
+        CHECK(stream.eof() && !stream.bad(), "Cannot read password file");
+        value.resize(static_cast<size_t>(stream.gcount()));
+        if (ends(value, "\n")) value.pop_back();
+        if (ends(value, "\r")) value.pop_back();
+        CHECK(!value.empty() && value.find('\0') == std::string::npos &&
+              value.find('\n') == std::string::npos && value.find('\r') == std::string::npos,
+              "Password file must contain one nonempty UTF-8 line");
+        result = std::move(value);
+    });
+    return ok == 0 ? result.c_str() : nullptr;
+}
 TZ_API int tz_encode(int codec,const char* source,const char* output,int level){return guard([&]{auto in=infile(path(source));auto out=outfile(path(output));
     if(codec==0)copy(in,out);else if(codec==1)zstd_encode(in,out,level);else if(codec==2){ZReader r(in);ZWriter w(out,LIMIT);auto m=std::to_string(std::clamp(level,1,5));libzpaq::compress(&r,&w,m.c_str());}else throw Error("Unknown codec");close(out);});}
 TZ_API int tz_decode(int codec,const char* source,int64_t offset,const char* output,int64_t expected){return guard([&]{CHECK(offset>=0&&expected>=0&&U(expected)<=LIMIT,"Invalid decode limit");auto in=infile(path(source),U(offset));auto out=outfile(path(output));if(codec==0)copy(in,out,U(expected));else if(codec==1)zstd_decode(in,out,U(expected));else if(codec==2){ZReader r(in);ZWriter w(out,U(expected));libzpaq::decompress(&r,&w);}else throw Error("Unknown codec");close(out);CHECK(fs::file_size(path(output))==U(expected),"Decoded size mismatch");});}

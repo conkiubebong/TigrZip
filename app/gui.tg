@@ -5,6 +5,9 @@ import core
 import dialog_win as dialog
 from daomaiui.core.context import Ui
 from daomaiui.core.types import DUI_BTN_PRIMARY, UiInput
+from daomaiui.inputs.constants import DIN_ECHO_PASSWORD
+from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
+from daomaiui.inputs.text_area import DinAreaOpts, DinTextDoc, din_text_area
 from daomaiui.platform.win32 import UiWindow, dui_win32_getenv, dui_win32_save_ppm
 from daomaiui.render.raster import UiFramebuffer, dui_render
 from daomaiui.text.font_registry import dui_fonts_load_file
@@ -13,6 +16,7 @@ from daomaiui.views.cells import dvw_cell_number, dvw_cell_text
 from daomaiui.views.constants import DVW_CELL_NUMBER, DVW_CELL_TEXT
 from daomaiui.views.header import DvwHeader, dvw_header_add
 from daomaiui.views.model import DvwView
+from daomaiui.views.selection import dvw_clear_selection, dvw_selected_rows
 from daomaiui.views.table import dvw_table_begin, dvw_table_next, dvw_table_end
 from daomaiui.widgets.constants import DCL_BTN_PRIMARY, DCL_R_CLICK
 from daomaiui.widgets.push_button import dcl_push_button
@@ -39,6 +43,17 @@ class ArchiveWindow:
     extensions: list[str]
     levels: list[str]
     filters: list[str]
+    selection: list[int]
+    password: str
+    new_password: str
+    hide_names: bool
+    split_size: str
+    thread_index: int
+    retry: str
+    operation_paths: str
+    replacement: str
+    preview: DinTextDoc
+    preview_path: str
 
     def __init__(self):
         self.archive = ""
@@ -52,6 +67,17 @@ class ArchiveWindow:
         self.paths = []
         self.kinds = []
         self.sizes = []
+        self.selection = []
+        self.password = ""
+        self.new_password = ""
+        self.hide_names = False
+        self.split_size = ""
+        self.thread_index = 0
+        self.retry = ""
+        self.operation_paths = ""
+        self.replacement = ""
+        self.preview = DinTextDoc()
+        self.preview_path = ""
         self.table = DvwView()
         self.columns = DvwHeader()
         self.columns.movable = False
@@ -64,7 +90,7 @@ class ArchiveWindow:
         self.formats = ["TZIP", "ZIP", "7z", "TAR", "TAR.GZ"]
         self.extensions = [".tzip", ".zip", ".7z", ".tar", ".tar.gz"]
         self.levels = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
-        self.filters = ["Archives", "*.tzip;*.zip;*.7z;*.tar;*.tar.gz;*.tgz;*.rar", "All files", "*.*"]
+        self.filters = ["Archives", "*.tzip;*.zip;*.7z;*.zip.001;*.7z.001;*.tar;*.tar.gz;*.tgz;*.rar", "All files", "*.*"]
 
     def add_source(self, path: str) -> None:
         if path == "" or path in self.sources:
@@ -75,6 +101,8 @@ class ArchiveWindow:
         self.sources.append(path)
 
     def set_listing(self, contents: str) -> None:
+        dvw_clear_selection(self.table)
+        self.selection = []
         self.paths = []
         self.kinds = []
         self.sizes = []
@@ -86,23 +114,72 @@ class ArchiveWindow:
                 self.sizes.append("" if directory else line[line.find(" ") + 1:split_at])
                 self.paths.append(line[split_at + 2:])
 
+    def select_archive(self, archive: str) -> None:
+        if archive != self.archive:
+            self.password = ""
+            self.destination = ""
+        self.archive = archive
+
+    def threads(self) -> int:
+        counts: list[int] = [0, 1, 2, 4, 8, 16, 32]
+        return counts[self.thread_index]
+
+    def selected_paths(self) -> str:
+        selected: list[str] = []
+        if self.archive == self.opened:
+            for row in self.selection:
+                if row >= 0 and row < len(self.paths):
+                    selected.append(self.paths[row])
+        return "\n".join(selected)
+
+    def selected_file(self) -> str:
+        if len(self.selection) != 1 or self.archive != self.opened:
+            return ""
+        row: int = self.selection[0]
+        if row < 0 or row >= len(self.paths) or self.kinds[row] == "Folder":
+            return ""
+        return self.paths[row]
+
 def extraction_path(folder: str, archive: str) -> str:
     name: str = archive
     for part in archive.replace("\\", "/").split("/"):
         if part != "":
             name = part
+    if core.is_split(name):
+        name = name[:len(name) - 4]
     suffix: int = len(name) - 7 if name.lower().endswith(".tar.gz") else name.rfind(".")
     if suffix > 0:
         name = name[:suffix]
     return folder + "/" + name + "_extracted"
+
+def save_archive(state: ArchiveWindow, chosen: str) -> bool:
+    advanced: bool = state.format_index == 1 or state.format_index == 2
+    volume: int = core.volume_bytes(state.split_size) if advanced and state.split_size != "" else 0
+    if volume < 0:
+        state.status = "Enter a split size such as 100M"
+        return False
+    suffix: str = state.extensions[state.format_index]
+    if not chosen.lower().endswith(suffix):
+        chosen += suffix
+    password: str = state.new_password if advanced else ""
+    hide: bool = state.format_index == 2 and password != "" and state.hide_names
+    threads: int = state.threads() if advanced else 0
+    message: str = core.create(chosen, "\n".join(state.sources), state.codecs[state.codec_index], state.level_index + 1, password, hide, volume, threads)
+    if message != "":
+        state.status = message
+        return False
+    state.select_archive(chosen + ".001" if volume != 0 else chosen)
+    state.password = password
+    state.sources = []
+    state.new_password = ""
+    return perform(state, "list")
 
 def perform(state: ArchiveWindow, action: str) -> bool:
     if action == "open":
         chosen: str = dialog.open_file("Open archive", state.filters)
         if chosen == "":
             return False
-        state.archive = chosen
-        state.destination = ""
+        state.select_archive(chosen)
         action = "list"
     elif action == "files":
         for path in dialog.open_files("Choose input files"):
@@ -124,41 +201,95 @@ def perform(state: ArchiveWindow, action: str) -> bool:
         chosen = dialog.save_file("Create archive", "", [state.formats[state.format_index], "*" + suffix])
         if chosen == "":
             return False
-        if not chosen.lower().endswith(suffix):
-            chosen += suffix
-        create_message: str = core.create(chosen, "\n".join(state.sources), state.codecs[state.codec_index], state.level_index + 1)
-        if create_message != "":
-            state.status = create_message
+        return save_archive(state, chosen)
+    elif action == "choose-add-files" or action == "choose-add-folder":
+        files: list[str] = []
+        if action == "choose-add-files":
+            files = dialog.open_files("Add files to archive")
+        else:
+            folder: str = dialog.open_folder("Add folder to archive")
+            if folder != "":
+                files.append(folder)
+        if len(files) == 0:
             return False
-        state.archive = chosen
-        state.destination = ""
-        state.sources = []
-        action = "list"
+        state.operation_paths = "\n".join(files)
+        action = "append"
+    elif action == "choose-replacement":
+        state.operation_paths = state.selected_file()
+        chosen = dialog.open_file("Choose replacement file", ["All files", "*.*"])
+        if chosen == "":
+            return False
+        state.replacement = chosen
+        action = "replace"
 
     if state.archive == "":
         state.status = "Choose an archive path"
         return False
     message: str = ""
+    state.retry = action
+    advanced: bool = core.is_seven(state.archive) or core.is_split(state.archive)
+    threads: int = state.threads() if advanced else 0
+    if action == "append" or action == "delete" or action == "replace" or action == "save-text":
+        mode: int = 0
+        if action == "delete":
+            mode = 1
+        elif action == "replace":
+            mode = 2
+        elif action == "save-text":
+            mode = 3
+            state.operation_paths = state.preview_path
+            state.replacement = state.preview.text()
+        message = core.edit_archive(state.archive, mode, state.operation_paths, state.replacement, state.password, 6, threads)
+        if message != "":
+            state.status = message
+            return False
+        state.operation_paths = ""
+        state.replacement = ""
+        action = "list"
+
     if action == "list":
         state.opened = ""
         state.set_listing("")
-        message = core.read_archive(state.archive, 0, "")
+        message = core.read_archive(state.archive, 0, "", state.password)
         if message == "":
             state.opened = state.archive
             state.set_listing(core.last_result())
     elif action == "test":
-        message = core.read_archive(state.archive, 1, "")
+        message = core.read_archive(state.archive, 1, "", state.password, threads)
     elif action == "extract":
         if state.destination == "":
             chosen = dialog.open_folder("Choose extraction folder")
             if chosen == "":
                 return False
             state.destination = extraction_path(chosen, state.archive)
-        message = core.read_archive(state.archive, 2, state.destination)
+        message = core.read_archive(state.archive, 2, state.destination, state.password, threads)
+    elif action == "preview":
+        state.preview_path = state.selected_file()
+        message = core.read_archive(state.archive, 3, state.preview_path, state.password, threads)
+        if message == "":
+            state.preview.set_text(core.last_result())
     state.status = "Completed"
     if message != "":
         state.status = message
     return message == ""
+
+def dispatch(ui: Ui, state: ArchiveWindow, action: str) -> bool:
+    if action == "unlock":
+        ui.close_modal()
+        action = state.retry
+    complete: bool = perform(state, action)
+    if not complete:
+        if state.status == "Password required" or state.status == "Wrong password or damaged archive":
+            state.password = ""
+            ui.open_modal("Archive password")
+        return False
+    if action in ["save", "extract", "choose-add-files", "choose-add-folder", "choose-replacement", "append", "replace", "save-text", "delete"]:
+        ui.close_modal()
+        if action == "delete":
+            ui.close_modal()
+    elif action == "preview":
+        ui.open_modal("File preview")
+    return True
 
 def install_style(ui: Ui) -> None:
     ui.style = dui_viewphone_light()
@@ -167,6 +298,18 @@ def install_style(ui: Ui) -> None:
     bold: int = dui_fonts_load_file(fonts + "seguisb.ttf")
     if normal != 0:
         ui.style.set_fonts_px(normal, bold if bold != 0 else normal, 14)
+
+def password_field(ui: Ui, label: str, text: str, hint: str) -> str:
+    options = DinLineOpts()
+    options.echo = DIN_ECHO_PASSWORD
+    options.placeholder = hint
+    options.max_len = 256
+    options.width_pt = 210
+    return din_line_edit(ui, label, text, options)
+
+def thread_field(ui: Ui, state: ArchiveWindow) -> None:
+    ui.set_next_width(75)
+    state.thread_index = ui.combo("Threads", state.thread_index, ["Auto", "1", "2", "4", "8", "16", "32"])
 
 def create_options(ui: Ui, state: ArchiveWindow) -> str:
     action: str = ""
@@ -195,9 +338,23 @@ def create_options(ui: Ui, state: ArchiveWindow) -> str:
         if state.format_index == 0:
             ui.set_next_width(110)
             state.codec_index = ui.combo("Codec", state.codec_index, state.codecs)
+        if state.format_index <= 2:
             ui.set_next_width(54)
             state.level_index = ui.combo("Level", state.level_index, state.levels)
         ui.end_row()
+        if state.format_index == 1 or state.format_index == 2:
+            ui.begin_row()
+            thread_field(ui, state)
+            ui.set_next_width(140)
+            state.split_size = ui.text_edit_ex("##split", state.split_size, "Split size, e.g. 100M", 0)
+            ui.end_row()
+            ui.begin_row()
+            state.new_password = password_field(ui, "##new-password", state.new_password, "Password (optional)")
+            if state.format_index == 2:
+                ui.begin_disabled(state.new_password == "")
+                state.hide_names = ui.checkbox("Encrypt file names", state.hide_names)
+                ui.end_disabled()
+            ui.end_row()
         ui.begin_row()
         ui.begin_disabled(len(state.sources) == 0)
         if (dcl_push_button(ui, "Save archive…", DCL_BTN_PRIMARY, False) & DCL_R_CLICK) != 0:
@@ -217,12 +374,89 @@ def extract_options(ui: Ui, state: ArchiveWindow) -> str:
         ui.label("Destination folder")
         ui.set_next_width_fill()
         state.destination = ui.text_edit_ex("##destination", state.destination, "New folder path", 0)
+        if core.is_seven(state.archive) or core.is_split(state.archive):
+            thread_field(ui, state)
         ui.begin_row()
         if ui.button("Choose destination"):
             action = "destination"
         if (dcl_push_button(ui, "Extract files", DCL_BTN_PRIMARY, False) & DCL_R_CLICK) != 0:
             action = "extract"
         if ui.button("Cancel"):
+            ui.close_modal()
+        ui.end_row()
+        if state.status != "Ready" and state.status != "Completed":
+            ui.label_wrap(state.status, 0)
+        ui.end_modal()
+    return action
+
+def archive_options(ui: Ui, state: ArchiveWindow) -> str:
+    action: str = ""
+    if ui.begin_modal("Edit archive", 380):
+        ui.begin_row()
+        if ui.button("Add files…"):
+            action = "choose-add-files"
+        if ui.button("Add folder…"):
+            action = "choose-add-folder"
+        ui.end_row()
+        ui.begin_row()
+        ui.begin_disabled(state.selected_file() == "")
+        if ui.button("Replace selected…"):
+            action = "choose-replacement"
+        ui.end_disabled()
+        ui.begin_disabled(state.selected_paths() == "")
+        if ui.button("Delete selected…"):
+            state.operation_paths = state.selected_paths()
+            ui.open_modal("Delete entries")
+        ui.end_disabled()
+        ui.end_row()
+        if state.status != "Ready" and state.status != "Completed":
+            ui.label_wrap(state.status, 0)
+        if ui.button("Close"):
+            ui.close_modal()
+        ui.end_modal()
+    if ui.begin_modal("Delete entries", 390):
+        ui.label_wrap("Delete " + str(len(state.operation_paths.split("\n"))) + " selected entries from this archive?", 0)
+        ui.begin_row()
+        if (dcl_push_button(ui, "Delete entries", DCL_BTN_PRIMARY, False) & DCL_R_CLICK) != 0:
+            action = "delete"
+        if ui.button("Cancel"):
+            ui.close_modal()
+        ui.end_row()
+        if state.status != "Ready" and state.status != "Completed":
+            ui.label_wrap(state.status, 0)
+        ui.end_modal()
+    return action
+
+def password_options(ui: Ui, state: ArchiveWindow) -> str:
+    action: str = ""
+    if ui.begin_modal("Archive password", 340):
+        ui.label_wrap(state.status, 0)
+        state.password = password_field(ui, "##archive-password", state.password, "Password")
+        ui.begin_row()
+        ui.begin_disabled(state.password == "")
+        if (dcl_push_button(ui, "Unlock", DCL_BTN_PRIMARY, False) & DCL_R_CLICK) != 0:
+            action = "unlock"
+        ui.end_disabled()
+        if ui.button("Cancel"):
+            state.password = ""
+            ui.close_modal()
+        ui.end_row()
+        ui.end_modal()
+    return action
+
+def preview_options(ui: Ui, state: ArchiveWindow) -> str:
+    action: str = ""
+    if ui.begin_modal("File preview", 610):
+        ui.label_fit(state.preview_path, 0)
+        options = DinAreaOpts()
+        options.height_pt = 250
+        options.read_only = not core.is_seven(state.archive)
+        din_text_area(ui, "##preview", state.preview, options)
+        ui.begin_row()
+        if not options.read_only:
+            if (dcl_push_button(ui, "Save to archive", DCL_BTN_PRIMARY, False) & DCL_R_CLICK) != 0:
+                action = "save-text"
+        if ui.button("Close"):
             ui.close_modal()
         ui.end_row()
         if state.status != "Ready" and state.status != "Completed":
@@ -237,6 +471,8 @@ def frame(ui: Ui, state: ArchiveWindow) -> str:
         action = "open"
     if ui.button("New archive…"):
         state.status = "Ready"
+        state.new_password = ""
+        state.hide_names = False
         ui.open_modal("Create archive")
     ui.begin_disabled(state.archive == "")
     if ui.button("Extract to…"):
@@ -244,6 +480,16 @@ def frame(ui: Ui, state: ArchiveWindow) -> str:
         ui.open_modal("Extract archive")
     if ui.button("Verify"):
         action = "test"
+    ui.end_disabled()
+    ui.begin_disabled(not core.is_seven(state.archive) or state.archive != state.opened)
+    if ui.button("Edit archive…"):
+        state.status = "Ready"
+        ui.open_modal("Edit archive")
+    ui.end_disabled()
+    supported: bool = core.is_seven(state.archive) or core.is_split(state.archive)
+    ui.begin_disabled(not supported or state.selected_file() == "")
+    if ui.button("Preview"):
+        action = "preview"
     ui.end_disabled()
     ui.end_row()
     ui.begin_row()
@@ -255,6 +501,8 @@ def frame(ui: Ui, state: ArchiveWindow) -> str:
         action = "list"
     if previous != state.archive:
         state.destination = ""
+        state.password = ""
+        state.selection = []
     ui.begin_disabled(state.archive == "")
     ui.set_next_width(68)
     if ui.button("List"):
@@ -274,6 +522,8 @@ def frame(ui: Ui, state: ArchiveWindow) -> str:
         else:
             dvw_cell_number(ui, state.table, state.sizes[row])
     dvw_table_end(ui, state.table)
+    if state.table.sel_changed:
+        state.selection = dvw_selected_rows(state.table)
     if state.opened == state.archive and state.opened != "":
         count_label: str = " entry" if count == 1 else " entries"
         ui.label(str(count) + count_label + "   |   " + state.status)
@@ -281,6 +531,15 @@ def frame(ui: Ui, state: ArchiveWindow) -> str:
         ui.label(state.status)
     create_action: str = create_options(ui, state)
     extract_action: str = extract_options(ui, state)
+    edit_action: str = archive_options(ui, state)
+    preview_action: str = preview_options(ui, state)
+    password_action: str = password_options(ui, state)
+    if password_action != "":
+        return password_action
+    if preview_action != "":
+        return preview_action
+    if edit_action != "":
+        return edit_action
     if create_action != "":
         return create_action
     if extract_action != "":
@@ -294,6 +553,13 @@ def render_frame(ui: Ui, inp: UiInput, state: ArchiveWindow) -> str:
     inp.frame_done()
     return action
 
+def pointer_click(ui: Ui, inp: UiInput, state: ArchiveWindow, x: int, y: int) -> str:
+    inp.pointer_move(x, y)
+    inp.pointer_button(DUI_BTN_PRIMARY, True)
+    render_frame(ui, inp, state)
+    inp.pointer_button(DUI_BTN_PRIMARY, False)
+    return render_frame(ui, inp, state)
+
 def hidden_click(ui: Ui, inp: UiInput, state: ArchiveWindow, label: str, modal: str = "") -> str:
     # DaoMaiUI records rendered hit rectangles as id, x, y, width, height, sense.
     if modal != "":
@@ -304,14 +570,89 @@ def hidden_click(ui: Ui, inp: UiInput, state: ArchiveWindow, label: str, modal: 
     i: int = 0
     while i < len(ui.hits):
         if ui.hits[i] == target:
-            inp.pointer_move(ui.hits[i + 1] + ui.hits[i + 3] // 2,
-                             ui.hits[i + 2] + ui.hits[i + 4] // 2)
-            inp.pointer_button(DUI_BTN_PRIMARY, True)
-            render_frame(ui, inp, state)
-            inp.pointer_button(DUI_BTN_PRIMARY, False)
-            return render_frame(ui, inp, state)
+            return pointer_click(ui, inp, state, ui.hits[i + 1] + ui.hits[i + 3] // 2,
+                                 ui.hits[i + 2] + ui.hits[i + 4] // 2)
         i += 6
     raise Exception("Widget was not rendered: " + label)
+
+def hidden_row(ui: Ui, inp: UiInput, state: ArchiveWindow, entry: str) -> None:
+    render_frame(ui, inp, state)
+    row: int = 0
+    while row < len(state.paths) and state.paths[row] != entry:
+        row += 1
+    assert row < len(state.paths), "Archive entry missing: " + entry
+    pointer_click(ui, inp, state, state.table.bx + 20, state.table.by + state.table.row_h * row + state.table.row_h // 2)
+    render_frame(ui, inp, state)
+    assert state.selected_paths() == entry, "Row selection failed: " + entry
+
+def selftest_advanced(ui: Ui, inp: UiInput, state: ArchiveWindow, archive: str) -> None:
+    entry: str = "source/sub/tiếng Việt.txt"
+    hidden_row(ui, inp, state, entry)
+    assert dispatch(ui, state, hidden_click(ui, inp, state, "Preview")), state.status
+    render_frame(ui, inp, state)
+    render_frame(ui, inp, state)
+    assert state.preview.text() == "UTF-8 path and content", "Preview content differs"
+    state.preview.set_text("Edited inside TigrZip")
+    assert dispatch(ui, state, hidden_click(ui, inp, state, "Save to archive", "File preview")), state.status
+    assert core.read_archive(archive, 3, entry) == "" and core.last_result() == "Edited inside TigrZip", "Text edit differs"
+
+    render_frame(ui, inp, state)
+    hidden_click(ui, inp, state, "Edit archive…")
+    render_frame(ui, inp, state)
+    render_frame(ui, inp, state)
+    assert hidden_click(ui, inp, state, "Add files…", "Edit archive") == "choose-add-files", "Add action missing"
+    state.operation_paths = "source/bytes.bin"
+    assert dispatch(ui, state, "append"), state.status
+    hidden_row(ui, inp, state, "bytes.bin")
+    hidden_click(ui, inp, state, "Edit archive…")
+    render_frame(ui, inp, state)
+    render_frame(ui, inp, state)
+    assert hidden_click(ui, inp, state, "Replace selected…", "Edit archive") == "choose-replacement", "Replace action missing"
+    state.operation_paths = "bytes.bin"
+    state.replacement = entry
+    assert dispatch(ui, state, "replace"), state.status
+    hidden_row(ui, inp, state, "bytes.bin")
+    hidden_click(ui, inp, state, "Edit archive…")
+    render_frame(ui, inp, state)
+    render_frame(ui, inp, state)
+    hidden_click(ui, inp, state, "Delete selected…", "Edit archive")
+    render_frame(ui, inp, state)
+    render_frame(ui, inp, state)
+    assert dispatch(ui, state, hidden_click(ui, inp, state, "Delete entries", "Delete entries")), state.status
+    assert "bytes.bin" not in state.paths, "Deleted entry is still listed"
+
+    render_frame(ui, inp, state)
+    hidden_click(ui, inp, state, "New archive…")
+    state.format_index = 2
+    state.add_source(entry)
+    state.add_source("source/bytes.bin")
+    render_frame(ui, inp, state)
+    render_frame(ui, inp, state)
+    hidden_click(ui, inp, state, "##split", "Create archive")
+    inp.text("1K")
+    render_frame(ui, inp, state)
+    assert state.split_size == "1K", "Split size field did not accept input"
+    hidden_click(ui, inp, state, "##new-password", "Create archive")
+    inp.text("TigrZip UI test")
+    render_frame(ui, inp, state)
+    assert state.new_password == "TigrZip UI test", "Password field did not accept input"
+    hidden_click(ui, inp, state, "Encrypt file names", "Create archive")
+    assert state.hide_names, "Encrypted filenames option did not toggle"
+    assert hidden_click(ui, inp, state, "Save archive…", "Create archive") == "save", "Create action missing"
+    assert save_archive(state, "ui-protected.7z"), state.status
+    ui.close_modal()
+    assert state.archive == "ui-protected.7z.001", "Creation did not open the first volume"
+    assert core.size_of("ui-protected.7z.002") > 0, "Creation did not split the archive"
+    state.password = ""
+    assert not dispatch(ui, state, "list"), "Encrypted listing accepted an empty password"
+    assert ui.modal_is_open("Archive password"), "Password dialog did not open"
+    render_frame(ui, inp, state)
+    render_frame(ui, inp, state)
+    hidden_click(ui, inp, state, "##archive-password", "Archive password")
+    inp.text("TigrZip UI test")
+    render_frame(ui, inp, state)
+    assert dispatch(ui, state, hidden_click(ui, inp, state, "Unlock", "Archive password")), state.status
+    assert "tiếng Việt.txt" in state.paths, "Unlock did not restore the listing"
 
 def selftest(archive: str, output: str, snapshot: str) -> int:
     ui = Ui()
@@ -352,8 +693,10 @@ def selftest(archive: str, output: str, snapshot: str) -> int:
     render_frame(ui, inp, state)
     render_frame(ui, inp, state)
     assert hidden_click(ui, inp, state, "Extract files", "Extract archive") == "extract", "Extract click was not dispatched"
-    assert perform(state, "extract"), "Extract failed: " + state.status
-    print("PASS: hidden clicks on Open, List, Verify, New archive, Save archive, Cancel and Extract files")
+    assert dispatch(ui, state, "extract"), "Extract failed: " + state.status
+    render_frame(ui, inp, state)
+    selftest_advanced(ui, inp, state, archive)
+    print("PASS: hidden clicks on Open, List, Verify, Extract, Preview, Edit, Delete, Save and Unlock")
     return 0
 
 def main() -> int:
@@ -373,9 +716,7 @@ def main() -> int:
         win.render_and_present(fb, ui.draw)
         repaint = ui.out.repaint_after_ms
         if action != "":
-            completed: bool = perform(state, action)
-            if completed and (action == "save" or action == "extract"):
-                ui.close_modal()
+            dispatch(ui, state, action)
             repaint = 0
     win.close()
     return 0

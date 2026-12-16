@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)] [string]$BinDir,
     [Parameter(Mandatory)] [string]$NativeLicenses,
-    [Parameter(Mandatory)] [string]$Output
+    [Parameter(Mandatory)] [string]$Output,
+    [string]$SevenZipReference
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -9,6 +10,8 @@ $bin = (Resolve-Path -LiteralPath $BinDir).Path
 $nativeNotices = (Resolve-Path -LiteralPath $NativeLicenses).Path
 $destination = [IO.Path]::GetFullPath($Output)
 if (Test-Path -LiteralPath $destination) { throw "Package already exists: $destination" }
+if (!(Test-Path -LiteralPath "$bin/7z.dll" -PathType Leaf)) { throw "Missing 7-Zip companion" }
+if ($SevenZipReference) { $SevenZipReference = (Resolve-Path -LiteralPath $SevenZipReference).Path }
 
 $tmp = New-Item -ItemType Directory -Path ([IO.Path]::Combine([IO.Path]::GetTempPath(), "tigrzip-release-" + [guid]::NewGuid()))
 try {
@@ -41,6 +44,10 @@ try {
     Expand-Archive -LiteralPath $zip -DestinationPath $check
     $check = Join-Path $check "tigrzip-windows-x64"
     & "$root/tests/windows-smoke.ps1" -Cli "$check/tigrzip.exe" -Gui "$check/tigrzip-gui.exe"
+    $advanced = @("$root/tests/advanced.py", "$check/tigrzip.exe")
+    if ($SevenZipReference) { $advanced += @('--reference', $SevenZipReference) }
+    & python @advanced
+    if ($LASTEXITCODE -ne 0) { throw "Advanced archive checks failed" }
     Copy-Item -LiteralPath $zip -Destination $destination
 } finally {
     Remove-Item -LiteralPath $tmp.FullName -Recurse -Force

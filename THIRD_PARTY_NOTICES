@@ -13,9 +13,16 @@ https://github.com/libarchive/libarchive/tree/v3.8.11
 The Linux release uses zlib-ng 2.3.3 in zlib compatibility mode.
 https://github.com/zlib-ng/zlib-ng/tree/2.3.3
 
+The advanced ZIP and 7z adapter uses 7-Zip 26.06 by Igor Pavlov through a
+replaceable shared library. Linux uses the upstream Format7zF build (7z.so).
+Windows includes the full 7z.dll from the official x64 distribution.
+See the included 7-Zip license files for GNU LGPL and the unRAR terms.
+https://www.7-zip.org/
+https://github.com/ip7z/7zip/tree/26.06
+
 The Windows bundle uses MinGW GCC 14.2 and MSYS2 builds of bzip2 1.0.8-4,
 libb2 0.98.1-3, libiconv 1.19.1-1, LZ4 1.11.1-3, XZ 5.8.5-1,
-zlib 1.4-3, and Zstd 1.6.0-1.
+zlib 1.4-3, Zstd 1.6.0-1, and libwinpthread.
 https://github.com/msys2/MINGW-packages
 https://ftp.gnu.org/gnu/gcc/gcc-14.2.0/
 The Windows GUI uses DaoMaiUI, tigr_dialog, and tigr_win32. Their exact releases

@@ -2,84 +2,144 @@
 import sys
 import core
 
+VERSION: str = "0.3.0"
+
 def usage() -> None:
-    print("TigrZip 0.2.0 | native Tigr + ZPAQ")
-    print("  tigrzip add archive.tzip [--codec tc1|zpaq|zstd|store] [--level 1..9] input...")
+    print("TigrZip " + VERSION)
+    print("  tigrzip add archive [--codec tc1|zpaq|zstd|store] [--level 1..9] input...")
+    print("  tigrzip add archive.7z [--password-file path] [--encrypt-names] [--split 100M] input...")
     print("  tigrzip list archive")
     print("  tigrzip test archive")
     print("  tigrzip extract archive -o new-folder")
-    print("  tigrzip --version")
+    print("  tigrzip cat archive.7z entry")
+    print("  tigrzip update archive.7z input...")
+    print("  tigrzip replace archive.7z entry local-file")
+    print("  tigrzip delete archive.7z entry...")
+    print("  ZIP and 7z options: --password-file path, --password text, --threads auto|1..32")
+    print("  Open split archives by passing their .001 file. Use -- before literal file names.")
+
+class Options:
+    paths: list[str]
+    codec: str
+    level: int
+    threads: int
+    password: str
+    hide_names: bool
+    split: int
+    dest: str
+
+    def __init__(self):
+        self.paths = []
+        self.codec = "tc1"
+        self.level = 6
+        self.threads = 0
+        self.password = ""
+        self.hide_names = False
+        self.split = 0
+        self.dest = ""
+
+    def parse(self, cmd: str, args: list[str], start: int) -> str:
+        literal: bool = False
+        pos: int = start
+        while pos < len(args):
+            flag: str = args[pos]
+            pos += 1
+            if literal or not flag.startswith("-"):
+                if flag.find("\n") >= 0 or flag.find("\r") >= 0:
+                    return "Unsupported newline in path"
+                self.paths.append(flag)
+                continue
+            if flag == "--":
+                literal = True
+                continue
+            if flag == "--encrypt-names" and cmd == "add":
+                self.hide_names = True
+                continue
+            if pos >= len(args):
+                return "Missing option value for " + flag
+            value: str = args[pos]
+            pos += 1
+            if flag == "--password" or flag == "--password-file":
+                if self.password != "":
+                    return "Specify one password option"
+                self.password = core.read_secret(value) if flag == "--password-file" else value
+                if self.password == "":
+                    return core.last_error() if flag == "--password-file" else "Password must not be empty"
+            elif flag == "--threads":
+                if value == "auto":
+                    self.threads = 0
+                else:
+                    if len(value) > 2 or not core.digits(value) or int(value) < 1 or int(value) > 32:
+                        return "Threads must be auto or 1..32"
+                    self.threads = int(value)
+            elif flag == "--level" and (cmd == "add" or cmd == "update" or cmd == "replace"):
+                if len(value) != 1 or value < "1" or value > "9":
+                    return "Level must be 1..9"
+                self.level = int(value)
+            elif flag == "--codec" and cmd == "add":
+                self.codec = value
+            elif flag == "--split" and cmd == "add":
+                self.split = core.volume_bytes(value)
+                if self.split < 0:
+                    return "Split size must be 1 KiB..64 GiB, for example 100M"
+            elif flag == "-o" and cmd == "extract":
+                self.dest = value
+            else:
+                return "Unknown option " + flag
+        return ""
 
 def command(x: str) -> bool:
-    return x == "add" or x == "list" or x == "test" or x == "extract" or x == "--version" or x == "--help"
+    return x in ["add", "list", "test", "extract", "cat", "update", "replace", "delete", "--version", "--help"]
+
+def perform(cmd: str, archive: str, opt: Options) -> str:
+    if cmd == "add":
+        return core.create(archive, "\n".join(opt.paths), opt.codec, opt.level, opt.password, opt.hide_names, opt.split, opt.threads)
+    if cmd == "update" or cmd == "delete":
+        mode: int = 0 if cmd == "update" else 1
+        return core.edit_archive(archive, mode, "\n".join(opt.paths), "", opt.password, opt.level, opt.threads)
+    if cmd == "replace":
+        if len(opt.paths) != 2:
+            return "Specify an archive entry and a local replacement file"
+        return core.edit_archive(archive, 2, opt.paths[0], opt.paths[1], opt.password, opt.level, opt.threads)
+    if cmd == "cat":
+        if len(opt.paths) != 1:
+            return "Specify one archive entry"
+        return core.read_archive(archive, 4, opt.paths[0], opt.password, opt.threads)
+    if len(opt.paths) != 0:
+        return "Unexpected archive arguments"
+    if cmd == "list":
+        return core.read_archive(archive, 0, "", opt.password, opt.threads)
+    if cmd == "test":
+        return core.read_archive(archive, 1, "", opt.password, opt.threads)
+    if opt.dest == "":
+        return "Specify -o new-folder"
+    return core.read_archive(archive, 2, opt.dest, opt.password, opt.threads)
 
 def run(args: list[str]) -> int:
-    i: int = 0
+    index: int = 0
     if len(args) > 0 and not command(args[0]):
-        i = 1
-    if i >= len(args):
+        index = 1
+    if index >= len(args):
         usage()
         return 0
-    cmd: str = args[i]
+    cmd: str = args[index]
     if cmd == "--version":
-        print("TigrZip 0.2.0")
+        print("TigrZip " + VERSION)
         return 0
     if cmd == "--help":
         usage()
         return 0
-    if i + 1 >= len(args):
+    if index + 1 >= len(args) or not command(cmd):
         usage()
         return 1
-    output: str = args[i+1]
-    message: str = ""
-    if cmd == "add":
-        j: int = i + 2
-        sources: str = ""
-        codec: str = "tc1"
-        level: int = 6
-        while j < len(args):
-            item: str = args[j]
-            if item == "--codec":
-                if j+1 >= len(args):
-                    print("Missing codec")
-                    return 1
-                codec = args[j+1]
-                j += 2
-            elif item == "--level":
-                if j+1 >= len(args):
-                    print("Missing level")
-                    return 1
-                value: str = args[j+1]
-                if len(value) != 1 or value < "1" or value > "9":
-                    print("Level must be 1..9")
-                    return 1
-                level = int(value)
-                j += 2
-            else:
-                if item.find("\n") >= 0 or item.find("\r") >= 0:
-                    print("Unsupported newline in path")
-                    return 1
-                if sources != "":
-                    sources = sources + "\n"
-                sources = sources + item
-                j += 1
-        message = core.create(output, sources, codec, level)
-    elif cmd == "list":
-        message = core.read_archive(output, 0, "")
-    elif cmd == "test":
-        message = core.read_archive(output, 1, "")
-    elif cmd == "extract":
-        if i+3 >= len(args) or args[i+2] != "-o":
-            print("Specify -o new-folder")
-            return 1
-        message = core.read_archive(output, 2, args[i+3])
-    else:
-        usage()
-        return 1
+    opt = Options()
+    message: str = opt.parse(cmd, args, index + 2)
+    if message == "":
+        message = perform(cmd, args[index + 1], opt)
     if message != "":
-        print("TigrZip error: " + message)
+        core.print_error(message)
         return 1
-    if cmd != "list":
+    if cmd != "list" and cmd != "cat":
         print("OK")
     return 0
 
